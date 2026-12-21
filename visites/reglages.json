@@ -1,0 +1,12 @@
+{
+  "largeurEcranMm": 157.5,
+  "hauteurEcranMm": 70.8,
+  "ecartLentillesMm": 63,
+  "ecartYeuxMm": 63,
+  "distanceEcranLentilleMm": 42,
+  "decalageVerticalMm": 0,
+  "k1": 0.2,
+  "k2": 0.08,
+  "champMaxDeg": 50,
+  "nettete": 0.75
+}

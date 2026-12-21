@@ -1,0 +1,1 @@
+{ "name": "Mes expériences VR", "short_name": "VR", "lang": "fr", "start_url": "./", "scope": "./", "display": "standalone", "background_color": "#12181f", "theme_color": "#12181f", "icons": [{ "src": "icone.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }] }

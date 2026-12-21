@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#12181f">
+<title>Mes expériences VR</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icone.png">
+<link rel="stylesheet" href="visites/style.css">
+</head>
+<body>
+<main>
+  <h1>Mes expériences VR</h1>
+  <p>Choisis, lance, puis glisse le téléphone dans le casque.</p>
+  <div id="apps"></div>
+  <p><a href="visites/essai.html">Régler le casque</a></p>
+</main>
+<script type="module">
+const apps = await fetch('apps.json', { cache: 'no-cache' }).then(r => r.json());
+document.getElementById('apps').append(...apps.map(a => {
+  const d = document.createElement('p'), l = Object.assign(document.createElement('a'), { className: 'bouton', href: a.dossier + '/', textContent: a.nom });
+  d.append(l, a.texte); return d;
+}));
+navigator.serviceWorker?.register('sw.js').catch(() => {});
+</script>
+</body>
+</html>

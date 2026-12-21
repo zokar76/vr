@@ -1,0 +1,434 @@
+// Moteur VR pour téléphone glissé dans un casque à lentilles (type Cardboard).
+// Volontairement sans WebXR : Chrome sur téléphone n'est pas fiable pour les sessions immersive-vr.
+// Unités : mètres. Repère three.js : x droite, y haut, -z devant.
+import * as THREE from 'three';
+import { journal } from './journal.js';
+
+const RAD = Math.PI / 180;
+const borne = (v, a, b) => Math.min(b, Math.max(a, v));
+
+export async function chargerReglages() {
+  const base = await fetch('./reglages.json', { cache: 'no-store' }).then(r => r.json());
+  let perso = {};
+  try { perso = JSON.parse(localStorage.getItem('reglages-vr') || '{}'); } catch { /* stockage indisponible */ }
+  return { ...base, ...perso };
+}
+
+const VERT = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
+const FRAG = `
+varying vec2 vUv;
+uniform sampler2D image;
+uniform vec4 zone;      // tangentes écran : gauche, droite, bas, haut
+uniform vec4 champ;     // tangentes rendues : gauche, droite, bas, haut
+uniform vec2 k;
+uniform float noir;
+uniform float tunnel;
+void main(){
+  vec2 p = vec2(mix(zone.x, zone.y, vUv.x), mix(zone.z, zone.w, vUv.y));
+  float r2 = dot(p, p);
+  vec2 q = p * (1.0 + k.x * r2 + k.y * r2 * r2);
+  vec2 uv = vec2((q.x - champ.x) / (champ.y - champ.x), (q.y - champ.z) / (champ.w - champ.z));
+  vec3 c = vec3(0.0);
+  if (uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) {
+    c = texture2D(image, uv).rgb;
+    vec2 b = min(uv, 1.0 - uv);
+    c *= smoothstep(0.0, 0.03, min(b.x, b.y));
+  }
+  c *= mix(1.0, 1.0 - smoothstep(0.45, 0.95, length(q)), tunnel);
+  gl_FragColor = vec4(c * (1.0 - noir), 1.0);
+  #include <colorspace_fragment>
+}`;
+
+export class MoteurVR {
+  constructor(reglages) {
+    this.reglages = reglages;
+    this.vr = false;
+    this.actif = false;
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 3));
+    this.canvas = this.renderer.domElement;
+    this.canvas.className = 'vue';
+    document.body.appendChild(this.canvas);
+
+    this.scene = new THREE.Scene();
+    this.rig = new THREE.Group();                       // position au sol + orientation de départ
+    this.tete = new THREE.Object3D();                   // tête : orientation donnée par le téléphone
+    this.tete.position.y = 1.6;
+    this.rig.add(this.tete);
+    this.scene.add(this.rig);
+    this.camera = new THREE.PerspectiveCamera(70, 1, 0.05, 400);   // aperçu à l'écran
+    this.tete.add(this.camera);
+
+    this.cibles = [];
+    this.auChaqueImage = [];
+    this.auxEntrees = [];
+    this.vitesse = 0.6;                                 // m/s, marche lente
+    this.rayonDeplacement = 0;                          // 0 = déplacement interdit
+    this.origine = new THREE.Vector3();
+    this.lacet = 0; this.tangage = 0;                   // souris
+    this._qCapteur = new THREE.Quaternion(); this._capteur = false;
+    this._recentrage = 0; this._doitRecentrer = true;
+    this._touches = new Set(); this._boutons = new Map(); this._bouge = 0;
+    this._noir = 0; this._tunnel = 0;
+    this._rayon = new THREE.Raycaster();
+    this._horloge = new THREE.Clock();
+
+    this._creerComposition();
+    this._creerReticule();
+    this._brancherEntrees();
+    addEventListener('resize', () => this._dimensionner());
+    this._dimensionner();
+  }
+
+  // ---------- Rendu stéréo ----------
+  _creerComposition() {
+    const options = { type: THREE.HalfFloatType, samples: 4 };
+    this._yeux = [-1, 1].map(cote => ({
+      cote,
+      cible: new THREE.WebGLRenderTarget(16, 16, options),
+      camera: new THREE.PerspectiveCamera(),
+      zone: new THREE.Vector4(), champ: new THREE.Vector4(),
+    }));
+    this._materiau = new THREE.ShaderMaterial({
+      vertexShader: VERT, fragmentShader: FRAG, depthTest: false, depthWrite: false,
+      uniforms: {
+        image: { value: null }, zone: { value: new THREE.Vector4() }, champ: { value: new THREE.Vector4() },
+        k: { value: new THREE.Vector2() }, noir: { value: 0 }, tunnel: { value: 0 },
+      },
+    });
+    this._scenePlan = new THREE.Scene();
+    const plan = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this._materiau);
+    plan.frustumCulled = false;
+    this._scenePlan.add(plan);
+    this._cameraPlan = new THREE.Camera();
+  }
+
+  /** À rappeler après toute modification de this.reglages. */
+  appliquerReglages() { this._dimensionner(); }
+
+  _dimensionner() {
+    const w = innerWidth, h = innerHeight, r = this.reglages;
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
+
+    // Position physique de chaque pixel par rapport au centre de sa lentille, exprimée en tangente d'angle.
+    const D = r.distanceEcranLentilleMm, demiL = r.largeurEcranMm / 2, demiH = r.hauteurEcranMm / 2;
+    const max = Math.tan(r.champMaxDeg * RAD);
+    const courbe = t => { const a = t * t; return t * (1 + r.k1 * a + r.k2 * a * a); };
+    const pixelsParTangente = (w * this.renderer.getPixelRatio() / r.largeurEcranMm) * D * r.nettete * (this._leger ? 0.75 : 1);
+    for (const o of this._yeux) {
+      const centre = o.cote * r.ecartLentillesMm / 2;
+      const g = ((o.cote < 0 ? -demiL : 0) - centre) / D, d = ((o.cote < 0 ? 0 : demiL) - centre) / D;
+      const b = (-demiH - r.decalageVerticalMm) / D, t = (demiH - r.decalageVerticalMm) / D;
+      o.zone.set(g, d, b, t);
+      // Marge verticale/horizontale : la courbure élargit aussi les coins.
+      const f = v => borne(courbe(v) * 1.08, -max, max);
+      o.champ.set(f(g), f(d), f(b), f(t));
+      o.cible.setSize(
+        borne(Math.round((o.champ.y - o.champ.x) * pixelsParTangente), 64, 2048),
+        borne(Math.round((o.champ.w - o.champ.z) * pixelsParTangente), 64, 2048));
+    }
+  }
+
+  /** Nuages 3D : pas d'anticrénelage (inutile sur ce type de rendu) et définition réduite. */
+  allegerRendu(oui) {
+    if (oui === !!this._leger) return;
+    this._leger = oui;
+    for (const o of this._yeux) { o.cible.dispose(); o.cible.samples = oui ? 0 : 4; }
+    this._dimensionner();
+  }
+
+  _rendre() {
+    const R = this.renderer;
+    if (!this.vr) {
+      R.setRenderTarget(null); R.setScissorTest(false);
+      R.setViewport(0, 0, innerWidth, innerHeight);
+      R.render(this.scene, this.camera);
+      this.canvas.style.opacity = String(1 - this._noir);
+      return;
+    }
+    this.canvas.style.opacity = '1';
+    this.scene.updateMatrixWorld();
+    const u = this._materiau.uniforms, pres = this.camera.near, loin = this.camera.far;
+    for (const o of this._yeux) {
+      const c = o.camera, f = o.champ;
+      c.near = pres; c.far = loin;
+      c.matrixAutoUpdate = false; c.matrixWorldAutoUpdate = false;
+      c.matrixWorld.copy(this.tete.matrixWorld)
+        .multiply(new THREE.Matrix4().makeTranslation(o.cote * this.reglages.ecartYeuxMm / 2000, 0, 0));
+      c.matrixWorldInverse.copy(c.matrixWorld).invert();
+      c.matrixWorld.decompose(c.position, c.quaternion, c.scale);
+      c.projectionMatrix.makePerspective(f.x * pres, f.y * pres, f.w * pres, f.z * pres, pres, loin);
+      c.projectionMatrixInverse.copy(c.projectionMatrix).invert();
+      R.setRenderTarget(o.cible); R.clear();
+      R.render(this.scene, c);
+    }
+    R.setRenderTarget(null); R.setScissorTest(true);
+    const demi = innerWidth / 2;
+    for (const o of this._yeux) {
+      const x = o.cote < 0 ? 0 : demi;
+      R.setViewport(x, 0, demi, innerHeight); R.setScissor(x, 0, demi, innerHeight);
+      u.image.value = o.cible.texture; u.zone.value.copy(o.zone); u.champ.value.copy(o.champ);
+      u.k.value.set(this.reglages.k1, this.reglages.k2);
+      u.noir.value = this._noir; u.tunnel.value = this._tunnel;
+      R.render(this._scenePlan, this._cameraPlan);
+    }
+    R.setScissorTest(false);
+  }
+
+  // ---------- Démarrage ----------
+  /** À appeler dans un clic : plein écran et verrou d'orientation l'exigent. */
+  async demarrer({ vr = true } = {}) {
+    this.vr = vr; this.actif = true; this._doitRecentrer = true;
+    document.body.classList.add('en-scene');
+    if (vr) {
+      try { await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); } catch { /* refusé */ }
+      try { await screen.orientation.lock('landscape-primary'); } catch { /* ordinateur */ }
+      try { this._veille = await navigator.wakeLock.request('screen'); } catch { /* indisponible */ }
+    }
+    await new Promise(r => setTimeout(r, vr ? 400 : 0));
+    this._dimensionner(); this._horloge.getDelta(); this._ignorerJusqua = performance.now() + 500;
+    this.renderer.setAnimationLoop(() => this.etape(Math.min(this._horloge.getDelta(), 0.1)));
+    journal('demarrage', {
+      vr, securise: isSecureContext, capteur: this._capteur, ecranCss: [screen.width, screen.height],
+      fenetre: [innerWidth, innerHeight], dpr: devicePixelRatio, rendu: this._yeux[0].cible.width + 'x' + this._yeux[0].cible.height,
+      navigateur: navigator.userAgent, reglages: this.reglages,
+    });
+    setTimeout(() => {
+      if (this.vr && this.actif && !this._capteur) journal('erreur', { message: 'aucune donnée du gyroscope (page non sécurisée ou capteurs bloqués dans Chrome)' });
+    }, 2500);
+  }
+
+  arreter() {
+    this.actif = false; this.renderer.setAnimationLoop(null);
+    document.body.classList.remove('en-scene');
+    this._veille?.release().catch(() => {}); this._veille = null;
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    this.auArret?.();
+  }
+
+  /** Une image. Exposé pour les tests automatiques. */
+  etape(dt) {
+    this._orienter(); this._lireManette(); this._deplacer(dt);
+    this.scene.updateMatrixWorld();
+    for (const f of this.auChaqueImage) f(dt);
+    this._viser(dt);
+    this._rendre();
+    this._images = (this._images || 0) + 1; this._temps = (this._temps || 0) + dt;
+    if (this._temps > 10) { journal('fluidite', { imagesParSeconde: Math.round(this._images / this._temps) }); this._images = this._temps = 0; }
+  }
+
+  // ---------- Tête ----------
+  _orienter() {
+    if (this.vr && this._capteur) {
+      if (this._doitRecentrer) {
+        const avant = new THREE.Vector3(0, 0, -1).applyQuaternion(this._qCapteur);
+        this._recentrage = Math.atan2(-avant.x, -avant.z); this._doitRecentrer = false;
+      }
+      this.tete.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -this._recentrage).multiply(this._qCapteur);
+    } else {
+      this.tete.quaternion.setFromEuler(new THREE.Euler(this.tangage, this.lacet, 0, 'YXZ'));
+    }
+  }
+  /** Ce que la personne regarde devient « devant ». */
+  recentrer() { this._doitRecentrer = true; this.lacet = 0; this.tangage = 0; }
+
+  /** Place la personne : position au sol, cap en degrés (0 = -z, positif vers la droite), hauteur des yeux. */
+  placer(position = [0, 0, 0], cap = 0, hauteurYeux = 1.6) {
+    this.rig.position.set(...position); this.origine.copy(this.rig.position);
+    this.rig.rotation.y = -cap * RAD; this.tete.position.y = hauteurYeux;
+  }
+
+  // ---------- Entrées : écran (bouton du casque), clavier/télécommande, manette ----------
+  _brancherEntrees() {
+    addEventListener('deviceorientation', e => {
+      if (e.beta === null || e.gamma === null) return;
+      const angle = (screen.orientation?.angle ?? 0) * RAD;
+      this._qCapteur.setFromEuler(new THREE.Euler(e.beta * RAD, (e.alpha || 0) * RAD, -e.gamma * RAD, 'YXZ'))
+        .multiply(new THREE.Quaternion(-Math.SQRT1_2, 0, 0, Math.SQRT1_2))
+        .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -angle));
+      this._capteur = true;
+    });
+    const c = this.canvas; let glisse = null;
+    c.addEventListener('contextmenu', e => e.preventDefault());
+    c.addEventListener('pointerdown', e => {
+      glisse = { x: e.clientX, y: e.clientY, total: 0 };
+      if (this.vr) this._appui('ecran', true);
+    });
+    addEventListener('pointermove', e => {
+      if (!glisse || this.vr) return;
+      const dx = e.clientX - glisse.x, dy = e.clientY - glisse.y;
+      glisse.total += Math.abs(dx) + Math.abs(dy); glisse.x = e.clientX; glisse.y = e.clientY;
+      this.lacet += dx * 0.003; this.tangage = borne(this.tangage + dy * 0.003, -1.5, 1.5);
+    });
+    const relache = () => {
+      if (!glisse) return;
+      if (this.vr) this._appui('ecran', false);
+      else if (glisse.total < 6) { this._appui('ecran', true); this._appui('ecran', false); }
+      glisse = null;
+    };
+    addEventListener('pointerup', relache); addEventListener('pointercancel', relache);
+
+    const deplacement = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD'];
+    addEventListener('keydown', e => {
+      if (!this.actif) return;
+      this._signaler('clavier', e.code || e.key);
+      if (deplacement.includes(e.code)) { this._touches.add(e.code); e.preventDefault(); return; }
+      if (e.code === 'Escape') { if (!document.fullscreenElement) this.arreter(); return; }
+      if (e.repeat || e.key === 'Unidentified') return;
+      if (['Enter', 'Space', 'NumpadEnter'].includes(e.code) || (!e.code && e.key !== 'GoBack')) { this._appui('clavier', true); e.preventDefault(); }
+    });
+    addEventListener('keyup', e => { this._touches.delete(e.code); this._appui('clavier', false); });
+    addEventListener('blur', () => this._touches.clear());
+    document.addEventListener('fullscreenchange', () => {
+      if (!document.fullscreenElement && this.vr && this.actif) this.arreter();
+    });
+    document.addEventListener('visibilitychange', async () => {
+      if (!document.hidden && this.vr && this.actif) try { this._veille = await navigator.wakeLock.request('screen'); } catch { /* */ }
+    });
+  }
+
+  _lireManette() {
+    this._axeX = this._axeY = 0;
+    for (const m of navigator.getGamepads?.() || []) {
+      if (!m) continue;
+      const [x = 0, y = 0] = m.axes;
+      if (Math.hypot(x, y) > 0.25) { this._axeX = x; this._axeY = y; this._signaler('manette', 'joystick'); }
+      m.buttons.forEach((b, i) => {
+        if (i >= 12 && i <= 15) { if (b.pressed) { if (i === 12) this._axeY = -1; if (i === 13) this._axeY = 1; if (i === 14) this._axeX = -1; if (i === 15) this._axeX = 1; } return; }
+        const cle = `manette${m.index}-${i}`;
+        if (b.pressed !== !!this._boutons.get(cle)?.enfonce) this._appui(cle, b.pressed, `bouton ${i}`);
+      });
+    }
+    const t = n => this._touches.has(n);
+    if (t('ArrowUp') || t('KeyW')) this._axeY = -1; if (t('ArrowDown') || t('KeyS')) this._axeY = 1;
+    if (t('ArrowLeft') || t('KeyA')) this._axeX = -1; if (t('ArrowRight') || t('KeyD')) this._axeX = 1;
+  }
+
+  _signaler(source, detail) {
+    const cle = source + detail;
+    if (cle !== this._derniereEntree) { this._derniereEntree = cle; journal('entree', { source, detail }); }
+    for (const f of this.auxEntrees) f(source, detail);
+  }
+
+  // Appui bref = valider ce qui est visé. Appui de plus d'une seconde = recentrer la vue.
+  _appui(cle, enfonce, detail = cle) {
+    const b = this._boutons.get(cle) || {}; this._boutons.set(cle, b);
+    if (enfonce === !!b.enfonce) return;
+    b.enfonce = enfonce;
+    if (!this.actif || performance.now() < (this._ignorerJusqua || 0)) { b.debut = null; return; }
+    if (enfonce) { b.debut = performance.now(); this._signaler(cle.split(/[\d-]/)[0], detail); return; }
+    if (b.debut == null) return;
+    if (performance.now() - b.debut > 1000) this.recentrer(); else this.valider();
+    b.debut = null;
+  }
+
+  // ---------- Déplacement ----------
+  _deplacer(dt) {
+    const x = this._axeX || 0, y = this._axeY || 0;
+    const bouge = this.rayonDeplacement > 0 && Math.hypot(x, y) > 0.25 && !this._transition;
+    this._tunnel += ((bouge ? 1 : 0) - this._tunnel) * Math.min(1, dt * 6);   // réduit la nausée
+    if (!bouge) return;
+    const v = new THREE.Vector3(x, 0, y).applyQuaternion(this.tete.getWorldQuaternion(new THREE.Quaternion()));
+    v.y = 0; if (v.lengthSq() < 1e-4) return;
+    this.rig.position.addScaledVector(v.normalize(), this.vitesse * dt * Math.min(1, Math.hypot(x, y)));
+    const e = this.rig.position.clone().sub(this.origine); e.y = 0;
+    if (e.length() > this.rayonDeplacement) { e.setLength(this.rayonDeplacement); this.rig.position.x = this.origine.x + e.x; this.rig.position.z = this.origine.z + e.z; }
+  }
+
+  /** Passe au noir, exécute, revient. Un changement de lieu sans fondu donne la nausée. */
+  async fondu(action) {
+    if (this._transition) return;
+    this._transition = true;
+    try {
+      await this._animerNoir(1); await action(); await this._animerNoir(0);
+    } finally { this._noir = 0; this._transition = false; }
+  }
+  _animerNoir(but, duree = 280) {
+    const depart = this._noir, t0 = performance.now();
+    return new Promise(ok => {
+      const pas = () => {
+        const a = Math.min(1, (performance.now() - t0) / duree); this._noir = depart + (but - depart) * a;
+        a < 1 ? setTimeout(pas, 16) : ok();
+      }; pas();
+    });
+  }
+
+  // ---------- Regard ----------
+  _creerReticule() {
+    this._reticule = new THREE.Group();
+    const m = (couleur, opacite) => new THREE.MeshBasicMaterial({ color: couleur, transparent: true, opacity: opacite, depthTest: false, depthWrite: false, toneMapped: false });
+    this._point = new THREE.Mesh(new THREE.CircleGeometry(0.0045, 24), m(0xffffff, 0.95));
+    const contour = new THREE.Mesh(new THREE.RingGeometry(0.0045, 0.0065, 24), m(0x000000, 0.5));
+    this._arc = new THREE.Mesh(new THREE.BufferGeometry(), m(0xffc857, 1));
+    this._arcs = Array.from({ length: 33 }, (_, i) => new THREE.RingGeometry(0.014, 0.019, 40, 1, Math.PI / 2, -Math.PI * 2 * Math.max(i, 0.01) / 32));
+    this._arc.material.side = THREE.DoubleSide;
+    this._reticule.add(contour, this._point, this._arc);
+    this._reticule.traverse(o => { o.renderOrder = 1000; });
+    this.tete.add(this._reticule);
+  }
+
+  /** Rend un objet activable. options : action(), delai (s de regard, 0 = bouton seulement), survol(bool). */
+  ajouterCible(objet, options) { const c = { objet, delai: 1.6, ...options }; this.cibles.push(c); return c; }
+  viderCibles() { this.cibles.length = 0; this._visee = null; this._attente = 0; }
+
+  _viser(dt) {
+    const o = this.tete.getWorldPosition(new THREE.Vector3());
+    const d = new THREE.Vector3(0, 0, -1).applyQuaternion(this.tete.getWorldQuaternion(new THREE.Quaternion()));
+    this._rayon.set(o, d);
+    const touche = this._rayon.intersectObjects(this.cibles.map(c => c.objet), true)[0];
+    let c = null;
+    if (touche && !this._transition) c = this.cibles.find(k => { let p = touche.object; while (p) { if (p === k.objet) return true; p = p.parent; } return false; });
+    if (c !== this._visee) { this._visee?.survol?.(false); c?.survol?.(true); this._visee = c; this._attente = 0; this._consomme = false; }
+    const distance = c ? touche.distance : 2;            // à la distance visée : évite de voir double
+    this._reticule.position.set(0, 0, -distance); this._reticule.scale.setScalar(distance);
+    let part = 0;
+    if (c && c.delai && !this._consomme) { this._attente += dt; part = Math.min(1, this._attente / c.delai); }
+    this._arc.visible = part > 0.05; this._arc.geometry = this._arcs[Math.round(part * 32)];
+    if (part >= 1) this.valider();
+  }
+  valider() {
+    if (!this._visee || this._transition || this._consomme) return;
+    this._consomme = true;                               // il faut quitter la cible des yeux pour la réactiver
+    this._visee.action();
+  }
+}
+
+/** Panneau de texte lisible dans le casque. taille = hauteur de ligne en mètres (0,05 m minimum à 1,5 m). */
+export function etiquette(texte, { taille = 0.09, fond = 'rgba(18,24,31,.86)', couleur = '#fff', largeurMax = 900 } = {}) {
+  const px = 64, marge = 36, cv = document.createElement('canvas'), g = cv.getContext('2d');
+  const police = `600 ${px}px system-ui, sans-serif`; g.font = police;
+  const lignes = [];
+  for (const bloc of String(texte).split('\n')) {
+    let l = '';
+    for (const mot of bloc.split(' ')) { const e = l ? l + ' ' + mot : mot; if (l && g.measureText(e).width > largeurMax) { lignes.push(l); l = mot; } else l = e; }
+    lignes.push(l);
+  }
+  cv.width = Math.ceil(Math.max(...lignes.map(l => g.measureText(l).width)) + marge * 2);
+  cv.height = Math.ceil(lignes.length * px * 1.25 + marge);
+  g.font = police; g.fillStyle = fond; g.beginPath(); g.roundRect(0, 0, cv.width, cv.height, 34); g.fill();
+  g.fillStyle = couleur; g.textAlign = 'center'; g.textBaseline = 'middle';
+  lignes.forEach((l, i) => g.fillText(l, cv.width / 2, marge / 2 + px * 1.25 * (i + 0.5)));
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  const e = taille / (px * 1.25);
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(cv.width * e, cv.height * e),
+    new THREE.MeshBasicMaterial({ map: t, transparent: true, depthTest: false, depthWrite: false, toneMapped: false }));
+  m.renderOrder = 900; return m;
+}
+
+/** Libère la mémoire graphique d'un groupe retiré : indispensable sur téléphone. */
+export function liberer(objet) {
+  objet.removeFromParent();
+  objet.traverse(o => {
+    o.geometry?.dispose();
+    for (const m of [].concat(o.material || [])) { m.map?.dispose(); m.dispose?.(); }
+    if (o.estNuage3D) o.dispose?.();
+  });
+}
+
+/** Point sur la sphère du regard : cap (0 = devant, + = droite) et élévation en degrés. */
+export function versPosition(cap, elevation, distance, hauteurYeux = 1.6) {
+  const c = cap * RAD, e = elevation * RAD;
+  return new THREE.Vector3(Math.sin(c) * Math.cos(e) * distance, hauteurYeux + Math.sin(e) * distance, -Math.cos(c) * Math.cos(e) * distance);
+}
+export { THREE, RAD, journal };

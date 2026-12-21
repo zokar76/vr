@@ -1,0 +1,10 @@
+{
+  "titre": "Visite d'essai",
+  "intro": "Trois lieux de démonstration : une photo en relief, un panorama, un décor 3D où l'on marche.",
+  "depart": "salon",
+  "lieux": [
+    { "id": "salon", "nom": "Salon", "type": "photos", "fichier": "lieux/salon.jpg", "champ": 80, "relief": "lieux/salon.relief.png", "proche": 1.5, "loin": 5, "liens": [{ "vers": "terrasse", "cap": 13, "hauteur": 2 }] },
+    { "id": "terrasse", "nom": "Terrasse", "type": "panorama", "fichier": "lieux/terrasse.jpg", "liens": [{ "vers": "salon", "cap": 180, "hauteur": -8 }] },
+    { "id": "jardin", "nom": "Jardin", "type": "nuage3d", "fichier": "lieux/jardin.sog", "repere": "opencv", "invente": true, "rayon": 2.5 }
+  ]
+}

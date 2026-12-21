@@ -1,0 +1,6 @@
+# Dépôt public : jamais de photos personnelles ni d'annonces ici
+*.mhtml
+*.skill
+journal.txt
+node_modules/
+prive/
