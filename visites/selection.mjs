@@ -36,7 +36,10 @@ const proches = (a, b) => { if (!a.vecteur || !b.vecteur) return false; let s = 
 
 export function preselectionner(photos) {
   const rangs = {};
-  for (const p of photos) { identifier(p); p.garder = false; const c = p.type + p.nom; p.score = representativite(p, rangs[c] = (rangs[c] ?? -1) + 1); }
+  photos.forEach(identifier);
+  // Une pièce nommée par l'annonce ne disparaît pas parce que ses seules photos semblent être des détails.
+  for (const p of photos) if (p.motif && p.piece.sur && !p.etrangere && photos.every(q => q.etrangere || q.type !== p.type || q.nom !== p.nom || q.motif)) p.motif = '';
+  for (const p of photos) { p.garder = false; const c = p.type + p.nom; p.score = representativite(p, rangs[c] = (rangs[c] ?? -1) + 1); }
   const valides = photos.filter(p => !p.etrangere && !p.motif), choix = [];
   const prendre = p => { if (choix.length >= MAX || p.garder || choix.some(c => c.type === p.type && c.nom === p.nom && proches(c, p))) return false; p.garder = true; choix.push(p); return true; };
   const triees = l => [...l].sort((a, b) => b.score - a.score);
