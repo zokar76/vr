@@ -15,7 +15,10 @@ export function preparer(surProgres) { modele ||= charger(surProgres).catch(e =>
 export async function calculerRelief(photo) {
   const estimer = await preparer(), url = URL.createObjectURL(photo);
   let p; try { p = (await estimer(url)).predicted_depth; } finally { URL.revokeObjectURL(url); }
-  const [h, w] = p.dims.slice(-2), v = p.data, tri = Float32Array.from(v).sort();
+  // Le modèle rend la taille de la photo, le décor 3D n'utilise que 320 points de large : on réduit en gardant le point le plus proche.
+  const [H, W] = p.dims.slice(-2), f = Math.max(1, Math.ceil(W / 640)), w = Math.floor(W / f), h = Math.floor(H / f), v = new Float32Array(w * h).fill(-Infinity);
+  for (let y = 0; y < h * f; y++) for (let x = 0; x < w * f; x++) { const k = Math.floor(y / f) * w + Math.floor(x / f), q = p.data[y * W + x]; if (q > v[k]) v[k] = q; }
+  const tri = Float32Array.from(v).sort();
   const a = tri[Math.floor(tri.length * .01)], b = tri[Math.floor(tri.length * .99)], e = (b - a) || 1;
   const cv = new OffscreenCanvas(w, h), g = cv.getContext('2d'), im = g.createImageData(w, h);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {

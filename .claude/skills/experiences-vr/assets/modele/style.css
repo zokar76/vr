@@ -40,3 +40,5 @@ article select{min-height:44px;padding:0 .4rem}
 summary{min-height:44px;display:flex;align-items:center;color:#ffc857;cursor:pointer}
 .depot.petit{min-height:64px;margin:1.25rem 0;border-width:1px}
 .barre{position:sticky;bottom:0;background:#12181f;padding:.5rem 0 max(1rem,env(safe-area-inset-bottom))}.barre p{margin:0;flex:100%}.barre{display:flex;flex-wrap:wrap;gap:.5rem}.barre button{margin:0;width:auto;flex:2}.barre button.second{flex:1}
+.visite{margin:.75rem 0 1.25rem}.visite .ligne button:first-child{padding:0 .5rem}
+#envoi:empty{display:none}#envoi{color:#ffc857}

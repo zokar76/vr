@@ -91,3 +91,4 @@ Le décor extérieur peut être complété par ses images de drone en `panorama`
 - Notes : autour de 5 et plus, la reconnaissance est fiable ; sous 3,5 la photo reste « Autres photos ». `vitre` à 7 et plus signale une grande baie avec vue.
 - Sans le modèle (hors ligne au premier usage), le tri se fait d'après les légendes seules, et l'app le dit.
 - Une page de favoris est refusée : elle ne contient que quelques photos par logement.
+- D'un appareil à l'autre : « Envoyer vers un autre appareil » produit un fichier `.visite` (`transfert.js`), à choisir ensuite dans l'app du second appareil. Il contient des photos d'annonce : usage privé, jamais dans le dépôt.

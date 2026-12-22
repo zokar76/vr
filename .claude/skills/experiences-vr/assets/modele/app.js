@@ -1,6 +1,7 @@
 import { lireMhtml, photosDeLaPage, titrePage, devinerPiece, scenario, PIECES, piece, cleImage } from './annonce.mjs';
 import { preselectionner } from './selection.mjs';
 import { preparerVision, regarder } from './pieces-image.js';
+import { estVisite, deballer, telecharger } from './transfert.js';
 import { lister, enregistrer, supprimer } from './stockage.js';
 import { preparer, calculerRelief } from './relief.js';
 import { journal } from './journal.js';
@@ -11,9 +12,13 @@ const dire = t => { $('etat').textContent = t; };
 
 async function afficherListe() {
   const v = await lister().catch(() => []); $('mes').hidden = !v.length;
-  $('liste').replaceChildren(...v.map(x => el('div', { className: 'ligne' },
+  const envoyer = l => { $('envoi').textContent = `« ${telecharger(l)} » est dans tes téléchargements. Mets-le dans Google Drive ou envoie-le par Quick Share, puis ouvre-le dans cette app sur le téléphone.`; };
+  $('liste').replaceChildren(...v.map(x => el('div', { className: 'visite' },
     el('a', { className: 'bouton', href: 'visite.html?id=' + encodeURIComponent(x.id), textContent: x.titre }),
-    el('button', { className: 'second court', textContent: 'Supprimer', onclick: async () => { if (confirm(`Supprimer « ${x.titre} » ?`)) { await supprimer(x.id); afficherListe(); } } }))));
+    el('div', { className: 'ligne' },
+      el('button', { className: 'second court', textContent: 'Envoyer vers un autre appareil', onclick: () => envoyer([x]) }),
+      el('button', { className: 'second court', textContent: 'Supprimer', onclick: async () => { if (confirm(`Supprimer « ${x.titre} » ?`)) { await supprimer(x.id); afficherListe(); } } })))),
+    ...(v.length > 1 ? [el('button', { className: 'second', textContent: `Envoyer les ${v.length} visites en un fichier`, onclick: () => envoyer(v) })] : []));
 }
 function montrer(tri) { $('accueil').hidden = tri; $('tri').hidden = !tri; scrollTo(0, 0); }
 
@@ -43,9 +48,19 @@ async function garderPhotos(candidates) {
   return photos;
 }
 
+/** Visites créées sur un autre appareil : déjà prêtes, il n'y a rien à recalculer. */
+async function recevoir(fichiers) {
+  const zone = $('tri').hidden ? $('alerte') : $('alerte2'); let n = 0; zone.textContent = $('envoi').textContent = '';
+  for (const f of fichiers) try { for (const v of await deballer(f)) { await enregistrer(v); n++; } }
+    catch (e) { zone.textContent += `${f.name} : ${e.name === 'QuotaExceededError' ? "plus assez de place sur l'appareil." : e.message}\n`; journal('erreur', { message: 'reception : ' + e.message }); }
+  journal('reception', { visites: n }); await afficherListe(); if (n) { $('envoi').textContent = `${n} visite${s(n)} ajoutée${s(n)} : prête${s(n)} pour le casque.`; if ($('tri').hidden) scrollTo(0, 0); }
+}
+
 /** Un fichier de page = un logement. Des images seules = un logement à part. Peut être rappelé pour en ajouter. */
 async function importer(fichiers) {
   if (!fichiers.length) return;
+  const recues = []; for (const f of fichiers) if (await estVisite(f).catch(() => false)) recues.push(f);
+  if (recues.length) { await recevoir(recues); fichiers = fichiers.filter(f => !recues.includes(f)); if (!fichiers.length) return; }
   const t = tache, erreurs = [], nouveaux = [], images = fichiers.filter(f => f.type.startsWith('image/')), pages = fichiers.filter(f => !f.type.startsWith('image/'));
   $('alerte').textContent = $('alerte2').textContent = ''; depot.classList.add('occupe'); $('creer').disabled = true;
   try {
