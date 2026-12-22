@@ -28,12 +28,14 @@
 <main id="tri" hidden>
   <h1>Photos choisies</h1>
   <p id="intro">Les photos les plus représentatives sont déjà choisies. Touche une photo pour l'ajouter ou la retirer.</p>
+  <div id="zone-sejour" hidden><label for="sejour">Séjour : les logements du même séjour se comparent dans une seule vue</label><input id="sejour" list="sejours" maxlength="50" placeholder="Week-end à Annecy"></div>
   <div id="logements"></div>
   <label class="depot petit"><input id="encore" type="file" multiple><b>Ajouter une autre annonce</b></label>
   <label class="case"><input type="checkbox" id="relief" checked> Donner du relief aux photos</label>
   <p class="alerte" id="alerte2" role="alert"></p>
   <div class="barre"><p id="etat" role="status"></p><button id="creer">Créer la visite</button><button id="annuler" class="second">Annuler</button></div>
 </main>
+<datalist id="sejours"></datalist>
 <script type="module" src="app.js"></script>
 </body>
 </html>

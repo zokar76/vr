@@ -1,7 +1,7 @@
 // Garde l'app sur l'appareil : après une première ouverture, elle marche sans réseau.
 // Le réseau reste prioritaire, donc une modification du projet est prise en compte dès que le réseau revient.
 // Un cache par app, d'après son adresse : plusieurs apps du même site ne se gênent pas. Changer VERSION si BASE change.
-const VERSION = 3, PREFIXE = 'vr:' + new URL(registration.scope).pathname + ':', CACHE = PREFIXE + VERSION, CDN = 'https://cdn.jsdelivr.net/npm/';
+const VERSION = 4, PREFIXE = 'vr:' + new URL(registration.scope).pathname + ':', CACHE = PREFIXE + VERSION, CDN = 'https://cdn.jsdelivr.net/npm/';
 const BASE = ['./', 'index.html', 'visite.html', 'essai.html', 'style.css', 'app.js', 'annonce.mjs', 'stockage.js', 'transfert.js', 'relief.js', 'selection.mjs', 'pieces-image.js', 'journal.js', 'moteur-vr.js', 'visite.js', 'essai.js', 'reglages.json',
   CDN + 'three@0.180.0/build/three.module.min.js', CDN + 'three@0.180.0/build/three.core.min.js', CDN + '@sparkjsdev/spark@2.1.0/dist/spark.module.min.js'];
 addEventListener('install', e => { skipWaiting(); e.waitUntil(caches.open(CACHE).then(c => Promise.allSettled(BASE.map(u => c.add(u))))); });

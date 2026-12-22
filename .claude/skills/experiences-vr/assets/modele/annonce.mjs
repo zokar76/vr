@@ -131,7 +131,7 @@ export function scenario(photos) {
   const lieux = [];
   [...groupes].sort((a, b) => rang(a[1][0].type) - rang(b[1][0].type)).forEach(([nom, ps]) => ps.forEach((p, i) => {
     const d = piece(p.type), id = `p${lieux.length + 1}`;
-    lieux.push({ id, nom, groupe: nom, type: 'photos', fichier: p.fichier, champ: p.champ || 85, ...(p.relief ? { relief: p.relief, proche: p.proche || d.proche, loin: p.loin || d.loin } : {}) });
+    lieux.push({ id, nom, groupe: nom, type: 'photos', piece: p.type, fichier: p.fichier, champ: p.champ || 85, ...(p.relief ? { relief: p.relief, proche: p.proche || d.proche, loin: p.loin || d.loin } : {}) });
   }));
   return lieux;
 }

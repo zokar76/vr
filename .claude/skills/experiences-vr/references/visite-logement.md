@@ -92,3 +92,4 @@ Le décor extérieur peut être complété par ses images de drone en `panorama`
 - Sans le modèle (hors ligne au premier usage), le tri se fait d'après les légendes seules, et l'app le dit.
 - Une page de favoris est refusée : elle ne contient que quelques photos par logement.
 - D'un appareil à l'autre : « Envoyer vers un autre appareil » produit un fichier `.visite` (`transfert.js`), à choisir ensuite dans l'app du second appareil. Il contient des photos d'annonce : usage privé, jamais dans le dépôt.
+- Séjours : chaque visite porte un champ `sejour` (texte). `visite.html?sejour=Nom` charge tous les logements de ce séjour, avec une salle de choix, puis en levant les yeux « Tous les logements » et « Salon chez … » (même `piece` dans le logement suivant).

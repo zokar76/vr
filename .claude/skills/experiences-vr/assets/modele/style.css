@@ -40,5 +40,10 @@ article select{min-height:44px;padding:0 .4rem}
 summary{min-height:44px;display:flex;align-items:center;color:#ffc857;cursor:pointer}
 .depot.petit{min-height:64px;margin:1.25rem 0;border-width:1px}
 .barre{position:sticky;bottom:0;background:#12181f;padding:.5rem 0 max(1rem,env(safe-area-inset-bottom))}.barre p{margin:0;flex:100%}.barre{display:flex;flex-wrap:wrap;gap:.5rem}.barre button{margin:0;width:auto;flex:2}.barre button.second{flex:1}
-.visite{margin:.75rem 0 1.25rem}.visite .ligne button:first-child{padding:0 .5rem}
+h3{font-size:1.05rem;margin:0 0 .5rem}
+.sejour{border:1px solid #2b3742;border-radius:14px;padding:1rem;margin:0 0 1rem}
+.visite{margin:.5rem 0}.bouton.simple{background:#26313c;color:#eef1f4}
+.visite details>*:not(summary){margin-left:.25rem}
+article.ecartee button::after{content:"Sauver"}article.ecartee.garde button::after{content:"Sauvée"}
+.ecartees{border-left:3px solid #465462;padding-left:.75rem;margin-top:.75rem}
 #envoi:empty{display:none}#envoi{color:#ffc857}

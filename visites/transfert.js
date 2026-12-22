@@ -25,14 +25,14 @@ export async function deballer(f) {
       const type = /^image\/(jpeg|png|webp|avif)$/.test(x.type) ? x.type : 'image/jpeg'; fichiers[String(x.nom)] = f.slice(p, p + x.taille, type); p += x.taille;
     }
     const lieux = (v.lieux || []).filter(l => l && Object.hasOwn(fichiers, l.fichier)).map(l => ({
-      id: texte(l.id, 40), nom: texte(l.nom, 40, 'Pièce'), groupe: texte(l.groupe, 40, texte(l.nom, 40, 'Pièce')), type: 'photos', fichier: l.fichier, champ: nombre(l.champ, 10, 140, 85),
+      id: texte(l.id, 40), nom: texte(l.nom, 40, 'Pièce'), groupe: texte(l.groupe, 40, texte(l.nom, 40, 'Pièce')), type: 'photos', ...(l.piece ? { piece: texte(l.piece, 20) } : {}), fichier: l.fichier, champ: nombre(l.champ, 10, 140, 85),
       ...(l.relief && Object.hasOwn(fichiers, l.relief) ? { relief: l.relief, proche: nombre(l.proche, .2, 50, 1.2), loin: Math.max(nombre(l.loin, .5, 500, 6), nombre(l.proche, .2, 50, 1.2) + .5) } : {}) }));
     if (!lieux.length) throw abime();
-    return { id: texte(v.id, 60) || crypto.randomUUID(), date: nombre(v.date, 0, 1e14, Date.now()), titre: texte(v.titre, 70, 'Visite'), lien: /^https?:/.test(v.lien) ? texte(v.lien, 500) : '', depart: lieux[0].id, lieux, fichiers };
+    return { id: texte(v.id, 60) || crypto.randomUUID(), date: nombre(v.date, 0, 1e14, Date.now()), titre: texte(v.titre, 70, 'Visite'), sejour: texte(v.sejour, 50).trim(), lien: /^https?:/.test(v.lien) ? texte(v.lien, 500) : '', depart: lieux[0].id, lieux, fichiers };
   });
 }
-export function telecharger(visites) {
-  const nom = (visites.length === 1 ? visites[0].titre : `Mes ${visites.length} visites`).replace(/[^\p{L}\p{N} _-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 50) || 'visite';
+export function telecharger(visites, titre) {
+  const nom = (titre || visites.length === 1 && visites[0].titre || `Mes ${visites.length} visites`).replace(/[^\p{L}\p{N} _-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 50) || 'visite';
   const a = document.createElement('a'); a.href = URL.createObjectURL(emballer(visites)); a.download = nom + '.visite'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
   return a.download;
 }

@@ -1,18 +1,40 @@
 // Visite d'un lieu décrite par visite.json. Format : references/visite-logement.md dans le skill.
-import { lire } from './stockage.js';
+import { lire, lister } from './stockage.js';
+import { devinerPiece } from './annonce.mjs';
 import { MoteurVR, chargerReglages, etiquette, liberer, versPosition, journal, THREE, RAD } from './moteur-vr.js';
 
 const $ = id => document.getElementById(id);
 const chargeurTexture = new THREE.TextureLoader();
-// ?id=... : visite créée dans l'app et gardée sur l'appareil. Sinon, celle décrite par visite.json.
-const params = new URLSearchParams(location.search), locale = params.get('id') ? await lire(params.get('id')).catch(() => null) : null;
-const visite = locale || (params.get('id') ? { titre: 'Visite introuvable', intro: 'Elle a été créée sur un autre appareil, ou supprimée.', lieux: [] }
-  : await fetch('./visite.json', { cache: 'no-store' }).then(r => r.json()));
-if (locale) {
-  const adresses = Object.fromEntries(Object.entries(locale.fichiers).map(([k, b]) => [k, URL.createObjectURL(b)]));
-  for (const l of locale.lieux) for (const c of ['fichier', 'relief']) if (l[c]) l[c] = adresses[l[c]];
-  visite.intro = `${new Set(visite.lieux.map(l => l.groupe)).size} étapes, ${visite.lieux.length} photos.` + (params.get('plat') ? " Le relief n'a pas pu être calculé partout : certaines photos sont plates." : '');
+// ?id=... : une visite créée dans l'app. ?sejour=... : tous les logements d'un séjour, à comparer. Sinon, visite.json.
+const params = new URLSearchParams(location.search), sejour = params.get('sejour');
+const court = (t, n = 26) => t.length <= n ? t : t.slice(0, n).replace(/\s+\S*$/, '') + '…';
+const plat = params.get('plat') ? " Le relief n'a pas pu être calculé partout : certaines photos sont plates." : '';
+
+/** Remplace les noms de fichiers par des adresses lisibles, et isole les identifiants d'un logement. */
+function preparer(v, n) {
+  const adresses = Object.fromEntries(Object.entries(v.fichiers).map(([k, b]) => [k, URL.createObjectURL(b)]));
+  return v.lieux.map(l => ({ ...l, id: n === undefined ? l.id : `${n}-${l.id}`, logement: n ?? 0, piece: l.piece || devinerPiece('', l.nom).type,
+    fichier: adresses[l.fichier], ...(l.relief ? { relief: adresses[l.relief] } : {}) }));
 }
+async function charger() {
+  if (sejour !== null) {
+    const vs = (await lister().catch(() => [])).filter(v => v.sejour === sejour).reverse();
+    if (!vs.length) return { titre: 'Séjour introuvable', intro: 'Il a été créé sur un autre appareil, ou supprimé.', lieux: [] };
+    const lieux = vs.flatMap(preparer), logements = vs.map((v, n) => {
+      const l = lieux.filter(x => x.logement === n), vitrine = ['vue', 'terrasse', 'jacuzzi', 'arrivee', 'salon'].map(p => l.find(x => x.piece === p)).find(Boolean) || l[0];
+      return { titre: v.titre, depart: l[0].id, image: vitrine.fichier, pieces: new Set(l.map(x => x.groupe)).size };
+    });
+    return { titre: sejour, intro: `${vs.length} logements à comparer : ${vs.map(v => court(v.titre, 40)).join(', ')}.`, logements, depart: logements.length > 1 ? 'choix' : logements[0].depart,
+      lieux: logements.length > 1 ? [{ id: 'choix', nom: sejour, type: 'choix', logement: -1 }, ...lieux] : lieux };
+  }
+  if (params.get('id')) {
+    const v = await lire(params.get('id')).catch(() => null);
+    if (!v) return { titre: 'Visite introuvable', intro: 'Elle a été créée sur un autre appareil, ou supprimée.', lieux: [] };
+    return { ...v, lieux: preparer(v), intro: `${new Set(v.lieux.map(l => l.groupe)).size} étapes, ${v.lieux.length} photos.` + plat };
+  }
+  return fetch('./visite.json', { cache: 'no-store' }).then(r => r.json());
+}
+const visite = await charger();
 const moteur = new MoteurVR(await chargerReglages());
 const lieux = new Map(visite.lieux.map(l => [l.id, l]));
 let decor = null, courant = null, spark = null, demande = 0;
@@ -63,6 +85,25 @@ async function geometrieRelief(url, champ, ratio, proche, loin) {
 }
 
 const constructeurs = {
+  /** Salle de choix : une vitrine par logement, à fixer pour y entrer. */
+  async choix(lieu, groupe, h) {
+    const parRang = visite.logements.length > 5 ? Math.ceil(visite.logements.length / 2) : visite.logements.length, rangs = Math.ceil(visite.logements.length / parRang), pas = 36;
+    await Promise.all(visite.logements.map(async (l, i) => {
+      const rang = Math.floor(i / parRang), n = Math.min(parRang, visite.logements.length - rang * parRang);
+      const g = new THREE.Group(); g.position.copy(versPosition(((i % parRang) - (n - 1) / 2) * pas, rangs === 1 ? 4 : 17 - rang * 34, 2.4, h)); g.lookAt(0, h, 0); groupe.add(g);
+      const fond = new THREE.Mesh(new THREE.PlaneGeometry(1.32, 0.99), new THREE.MeshBasicMaterial({ color: 0x26313c })); g.add(fond);
+      try {
+        const t = await texture(l.image), r = t.image.width / t.image.height, x = r > 4 / 3 ? (4 / 3) / r : 1, y = r > 4 / 3 ? 1 : r / (4 / 3);
+        t.repeat.set(x, y); t.offset.set((1 - x) / 2, (1 - y) / 2);      // cadrée au centre, sans déformation
+        fond.material.dispose(); fond.material = new THREE.MeshBasicMaterial({ map: t, toneMapped: false });
+      } catch { /* la vitrine reste unie, le nom suffit */ }
+      const e = etiquette(`${court(l.titre, 44)}\n${l.pieces} pièce${l.pieces > 1 ? 's' : ''}`, { taille: 0.085, largeurMax: 820 }); e.position.set(0, -0.68, 0.02); g.add(e);
+      // On arrive face à une vitrine : le regard ne valide qu'après un temps d'observation. Le bouton, lui, répond tout de suite.
+      const c = moteur.ajouterCible(g, { delai: 0, action: () => aller(l.depart), survol: s => g.scale.setScalar(s ? 1.08 : 1) });
+      setTimeout(() => { c.delai = 2; }, 4000);
+    }));
+    const t = etiquette(`${lieu.nom}\nRegarde un logement pour y entrer`, { taille: 0.09, largeurMax: 1300, fond: 'rgba(18,24,31,0)' }); t.position.copy(versPosition(0, rangs === 1 ? 32 : 42, 2.4, h)); t.lookAt(0, h, 0); groupe.add(t);
+  },
   async photos(lieu, groupe, h) {
     const vues = lieu.vues || [lieu];
     const textures = await Promise.all(vues.map(v => texture(v.fichier)));
@@ -105,6 +146,8 @@ const constructeurs = {
 const borneDeg = v => Math.min(180, Math.max(0, v));
 
 function menu(lieu, groupe, h) {
+  if (lieu.type === 'choix') return;
+  const siens = visite.lieux.filter(l => l.logement === lieu.logement);   // on ne mélange pas les pièces de deux logements
   const placer = (texte, cap, elevation, action, options = {}) => {
     const e = etiquette(texte, { taille: 0.1, ...options }); e.position.copy(versPosition(cap, elevation, 1.7, h));
     e.lookAt(0, h, 0); groupe.add(e);
@@ -113,8 +156,8 @@ function menu(lieu, groupe, h) {
   // Portes : liens placés dans l'image, à l'endroit où l'on passerait.
   for (const l of lieu.liens || []) if (lieux.has(l.vers)) placer(l.texte || lieux.get(l.vers).nom, l.cap, l.hauteur ?? -8, () => aller(l.vers));
   // Plusieurs photos d'une même pièce partagent « groupe » : une seule entrée au menu, puis « Autre angle ».
-  const groupe_ = l => l.groupe || l.id, groupes = [...new Set(visite.lieux.map(groupe_))], premier = g => visite.lieux.find(l => groupe_(l) === g);
-  const angles = visite.lieux.filter(l => groupe_(l) === groupe_(lieu)), ici = angles.indexOf(lieu), rang = groupes.indexOf(groupe_(lieu));
+  const groupe_ = l => l.groupe || l.id, groupes = [...new Set(siens.map(groupe_))], premier = g => siens.find(l => groupe_(l) === g);
+  const angles = siens.filter(l => groupe_(l) === groupe_(lieu)), ici = angles.indexOf(lieu), rang = groupes.indexOf(groupe_(lieu));
   const suite = lieu.groupe && groupes.length > 1 ? premier(groupes[(rang + 1) % groupes.length]) : null;
   if (angles.length > 1) placer(`Autre angle ${ici + 1}/${angles.length}`, suite ? -17 : 0, -17, () => aller(angles[(ici + 1) % angles.length].id), { taille: 0.075 });
   if (suite) placer(rang + 1 === groupes.length ? 'Recommencer' : `Suite : ${suite.nom}`, angles.length > 1 ? 17 : 0, -17, () => aller(suite.id), { taille: 0.075 });
@@ -124,7 +167,16 @@ function menu(lieu, groupe, h) {
     const ligne = Math.floor(i / parLigne), n = Math.min(parLigne, autres.length - ligne * parLigne);
     placer(l.nom, ((i % parLigne) - (n - 1) / 2) * (34 + ligne * 9), -38 - ligne * 10, () => aller(l.id), { taille: 0.085 });
   });
-  placer(lieu.nom + (lieu.invente ? '\nDécor en partie inventé par IA' : '') + (lieu.note ? '\n' + lieu.note : ''), 0, -27, null, { taille: 0.065, largeurMax: 1300, fond: 'rgba(18,24,31,.7)' });
+  // Séjour : passer à la même pièce du logement suivant, ou revenir au choix. Placé en haut, hors du chemin de visite.
+  const n = visite.logements?.length || 0;
+  if (n > 1) {
+    placer('Tous les logements', -22, 27, () => aller('choix'), { taille: 0.075 });
+    for (let k = 1; k < n; k++) {
+      const suivant = (lieu.logement + k) % n, l = visite.lieux.find(x => x.logement === suivant && x.piece === lieu.piece && x.piece !== 'autre');
+      if (l) { placer(`${l.nom} chez\n${court(visite.logements[suivant].titre)}`, 22, 27, () => aller(l.id), { taille: 0.075 }); break; }
+    }
+  }
+  placer((n > 1 ? court(visite.logements[lieu.logement].titre, 40) + '\n' : '') + lieu.nom + (lieu.invente ? '\nDécor en partie inventé par IA' : '') + (lieu.note ? '\n' + lieu.note : ''), 0, -27, null, { taille: 0.065, largeurMax: 1300, fond: 'rgba(18,24,31,.7)' });
 }
 
 async function installer(id) {
@@ -151,6 +203,7 @@ const aller = id => moteur.fondu(() => installer(id));
 async function lancer(vr) {
   const demarrage = moteur.demarrer({ vr });             // d'abord : le plein écran exige le clic
   if (!lieux.size) { $('alerte').textContent = "Cette visite est vide. Reviens à « Mes visites » pour en choisir une."; await demarrage; return moteur.arreter(); }
+  if (visite.logements) courant = null;                   // un séjour repart toujours du choix
   await demarrage; await installer(courant || (lieux.has(visite.depart) ? visite.depart : visite.lieux[0].id));
 }
 $('vr').onclick = () => lancer(true);
