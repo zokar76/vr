@@ -83,3 +83,11 @@ Repère : si le décor est à l'envers, bascule `"repere": "opencv"`. S'il est t
 - 13 lieux ou groupes au plus.
 
 Le décor extérieur peut être complété par ses images de drone en `panorama` ou `photos`. Garde l'ordre d'arrivée réel : entrée, pièce de vie, terrasse, chambres.
+
+## 6. Présélection automatique dans l'app
+
+- `annonce.mjs` lit les légendes, `pieces-image.js` regarde chaque photo (CLIP ViT-B/32, licence MIT, 64 Mo, sur l'appareil), `selection.mjs` choisit.
+- Régler les quantités : `QUOTAS`, `MAX` et `MAX_CHAMBRES` dans `selection.mjs`. Une photo par lieu d'abord, puis les suppléments ; jusqu'à deux pièces avec vue en plus ; détails, plans, personnes et quasi-doublons écartés.
+- Notes : autour de 5 et plus, la reconnaissance est fiable ; sous 3,5 la photo reste « Autres photos ». `vitre` à 7 et plus signale une grande baie avec vue.
+- Sans le modèle (hors ligne au premier usage), le tri se fait d'après les légendes seules, et l'app le dit.
+- Une page de favoris est refusée : elle ne contient que quelques photos par logement.

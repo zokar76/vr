@@ -12,7 +12,7 @@ button.second{background:#26313c;color:#eef1f4}
 button:focus-visible,a:focus-visible{outline:3px solid #fff;outline-offset:3px}
 ul{padding-left:1.2rem;color:#b9c3cd}
 a{color:#ffc857}
-.alerte{background:#4a2020;color:#ffe1dc;border-radius:12px;padding:.75rem 1rem}
+.alerte{white-space:pre-line;background:#4a2020;color:#ffe1dc;border-radius:12px;padding:.75rem 1rem}
 .alerte:empty{display:none}
 h2{font-size:1.15rem;margin:1.75rem 0 .5rem}
 [hidden]{display:none!important}
@@ -28,8 +28,15 @@ button:disabled{opacity:.5}
 .depot{position:relative;display:grid;place-content:center;text-align:center;min-height:120px;border:2px dashed #ffc857;border-radius:12px;color:#eef1f4;cursor:pointer}
 .depot input{position:absolute;inset:0;opacity:0;height:100%;cursor:pointer}
 .depot span{color:#b9c3cd}.depot.survol,.depot:focus-within{background:#26313c}.depot.occupe{opacity:.5;pointer-events:none}
-article{display:grid;grid-template-columns:42% 1fr;gap:.75rem;padding:1rem 0;border-bottom:1px solid #2b3742}
-article img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:8px}
-article>div{display:grid;gap:.4rem;align-content:start}article .case{margin:0}
-article.exclue img{opacity:.3}article.exclue :is(select,input:not([type=checkbox])){display:none}
+#logements section{border-top:1px solid #2b3742;padding-top:1rem;margin-top:1rem}
+.grille{display:grid;grid-template-columns:repeat(auto-fill,minmax(9.5rem,1fr));gap:.75rem;margin:.75rem 0}
+article{display:grid;gap:.35rem;align-content:start}
+article button{position:relative;margin:0;padding:0;min-height:0;border-radius:10px;overflow:hidden;background:#1a232c}
+article img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover}
+article button::after{content:"Ajouter";position:absolute;right:6px;top:6px;padding:.1rem .55rem;border-radius:99px;font-size:.85rem;background:#12181fd9;color:#eef1f4}
+article.garde button{outline:3px solid #ffc857;outline-offset:-3px}article.garde button::after{content:"Gardée";background:#ffc857;color:#12181f}
+article small{color:#b9c3cd;font-size:.85rem;min-height:1.2em}
+article select{min-height:44px;padding:0 .4rem}
+summary{min-height:44px;display:flex;align-items:center;color:#ffc857;cursor:pointer}
+.depot.petit{min-height:64px;margin:1.25rem 0;border-width:1px}
 .barre{position:sticky;bottom:0;background:#12181f;padding:.5rem 0 max(1rem,env(safe-area-inset-bottom))}.barre p{margin:0;flex:100%}.barre{display:flex;flex-wrap:wrap;gap:.5rem}.barre button{margin:0;width:auto;flex:2}.barre button.second{flex:1}

@@ -14,24 +14,22 @@
   <section id="mes" hidden><h2>Mes visites</h2><div id="liste"></div></section>
   <section>
     <h2>Nouvelle visite</h2>
-    <label for="lien">Lien de l'annonce</label>
-    <div class="ligne"><input id="lien" type="url" inputmode="url" placeholder="https://www.airbnb.fr/rooms/..."><button id="copier" class="second court">Copier</button></div>
     <ol>
-      <li>Colle ce lien dans la barre d'adresse de Chrome, puis ouvre <b>toutes les photos</b> de l'annonce.</li>
-      <li>Fais défiler jusqu'en bas, pour que chaque photo se charge.</li>
+      <li>Ouvre l'annonce dans Chrome, affiche <b>toutes les photos</b> et défile jusqu'en bas.</li>
       <li>Enregistre la page. Sur téléphone : menu ⋮ puis la flèche de téléchargement. Sur PC : Ctrl+S, type « page Web, un seul fichier ».</li>
+      <li>Fais pareil pour les autres logements, puis choisis toutes les pages ici.</li>
     </ol>
-    <label class="depot" id="depot"><input id="fichiers" type="file" multiple><b>Choisir la page enregistrée</b><span>ou des photos de la galerie</span></label>
-    <p>Tout reste sur cet appareil : aucune photo n'est envoyée.</p>
+    <label class="depot" id="depot"><input id="fichiers" type="file" multiple><b>Choisir une ou plusieurs annonces</b><span>Appui long sur un fichier pour en sélectionner plusieurs</span></label>
+    <p>Une visite par logement. Tout reste sur cet appareil : aucune photo n'est envoyée.</p>
   </section>
   <p class="alerte" id="alerte" role="alert"></p>
   <p><a href="visite.html">Essayer la visite de démonstration</a> · <a href="essai.html">Régler le casque</a></p>
 </main>
 <main id="tri" hidden>
-  <h1>Vérifie les pièces</h1>
-  <p id="bilan"></p>
-  <label for="titre">Nom de la visite</label><input id="titre" maxlength="70">
-  <div id="photos"></div>
+  <h1>Photos choisies</h1>
+  <p id="intro">Les photos les plus représentatives sont déjà choisies. Touche une photo pour l'ajouter ou la retirer.</p>
+  <div id="logements"></div>
+  <label class="depot petit"><input id="encore" type="file" multiple><b>Ajouter une autre annonce</b></label>
   <label class="case"><input type="checkbox" id="relief" checked> Donner du relief aux photos</label>
   <p class="alerte" id="alerte2" role="alert"></p>
   <div class="barre"><p id="etat" role="status"></p><button id="creer">Créer la visite</button><button id="annuler" class="second">Annuler</button></div>

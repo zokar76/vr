@@ -21,7 +21,7 @@ Détails, réglages et pannes : `references/materiel.md`.
 
 `assets/modele/` est une app complète : `index.html` (mes visites, import d'une annonce), `visite.html` (la visite), `essai.html` (réglage du casque).
 
-- **La personne seul, dans l'app** : il enregistre la page de l'annonce depuis Chrome, la choisit dans l'app, vérifie les pièces, et la visite se crée (tri, relief, enchaînement). Les visites restent dans le navigateur de l'appareil qui les a créées.
+- **La personne seul, dans l'app** : il enregistre la page de l'annonce depuis Chrome, la choisit dans l'app (une ou plusieurs annonces à la fois, une visite par logement), et l'app présélectionne les photos les plus représentatives. Il ajuste s'il le souhaite, puis les visites se créent (relief, enchaînement). Les visites restent dans le navigateur de l'appareil qui les a créées.
 - **Avec toi** : il te donne le `.mhtml` ou des photos, tu soignes le résultat (pièces mal reconnues, angles, portes, panoramas). C'est mieux pour un logement important. Voir `references/visite-logement.md`.
 
 S'il colle seulement un lien Airbnb, ne va pas chercher les photos toi-même : ni script, ni navigateur piloté, ni service de collecte. Les conditions d'Airbnb (article 11.1) interdisent les moyens automatisés. Demande-lui la page enregistrée, en rappelant les trois gestes affichés dans l'app.

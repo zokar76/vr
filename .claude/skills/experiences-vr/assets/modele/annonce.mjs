@@ -83,9 +83,10 @@ export const PIECES = [
   { type: 'repas', nom: 'Salle à manger', re: /salle [àa] manger|coin repas|dining/i, proche: 1.2, loin: 5 },
   { type: 'cuisine', nom: 'Cuisine', re: /cuisine|kitchen/i, proche: 1, loin: 4.5 },
   { type: 'terrasse', nom: 'Terrasse', re: /terrasse|balcon|patio|deck|v[ée]randa|loggia|porch|balcony|terrace/i, proche: 1.5, loin: 30 },
+  { type: 'jacuzzi', nom: 'Jacuzzi', re: /jacuzzi|\bspa\b|hot tub|bain nordique|bain [àa] remous|sauna|hammam/i, proche: 1.5, loin: 12 },
   { type: 'vue', nom: 'La vue', re: /\bvue\b|\bview\b|panorama|horizon/i, proche: 4, loin: 60 },
   { type: 'jardin', nom: 'Jardin', re: /jardin|garden|backyard|\bcour\b|pelouse|ext[ée]rieur|outdoor/i, proche: 2.5, loin: 30 },
-  { type: 'piscine', nom: 'Piscine', re: /piscine|pool|jacuzzi|spa\b|hot tub|sauna/i, proche: 2, loin: 20 },
+  { type: 'piscine', nom: 'Piscine', re: /piscine|\bpool\b/i, proche: 2, loin: 20 },
   { type: 'chambre', nom: 'Chambre', re: /chambre|bedroom|\blits?\b|dortoir|suite|mezzanine/i, proche: 1.1, loin: 4.5 },
   { type: 'bain', nom: 'Salle de bain', re: /salle de bains?|salle d.eau|douche|bathroom|shower|toilettes?|\bwc\b/i, proche: 0.8, loin: 3 },
   { type: 'bureau', nom: 'Bureau', re: /bureau|office|workspace|espace de travail/i, proche: 1, loin: 4 },
@@ -95,14 +96,14 @@ export const piece = type => PIECES.find(p => p.type === type) || PIECES.at(-1);
 
 /** sur = vrai si la page nomme la pièce. Le texte de la photo prime, puis le titre de la section. */
 export function devinerPiece(alt = '', titre = '') {
-  const specifique = ['bain', 'repas', 'cuisine', 'chambre', 'piscine', 'terrasse', 'salon', 'entree', 'bureau', 'arrivee', 'vue', 'jardin'];
+  const specifique = ['bain', 'repas', 'cuisine', 'chambre', 'jacuzzi', 'piscine', 'terrasse', 'salon', 'entree', 'bureau', 'arrivee', 'vue', 'jardin'];
   // Le titre d'une section est court ; un titre d'annonce (« Chalet avec vue et piscine ») ne dit rien de la photo.
   const court = titre.length <= 28 ? titre : '';
   const vague = /^(ext[ée]rieurs?|outdoor|exterior)$/i.test(court);    // « Extérieur » : la légende dit mieux si c'est la terrasse ou la vue
   for (const t of vague ? [alt, court] : [court, alt]) for (const s of specifique) {
     const p = piece(s); if (!p.re.test(t)) continue;
     const n = /(?:n°\s*)?(\d{1,2})\s*$/.exec(court)?.[1];           // « Chambre 2 » ; pas « Salon image 3 »
-    return { type: s, nom: t === court ? court : p.nom, numero: n, sur: true };
+    return { type: s, nom: t === court ? court : p.nom, numero: n, sur: true, vague: vague && t === court };
   }
   return { type: 'autre', nom: 'Autres photos', sur: false };
 }
