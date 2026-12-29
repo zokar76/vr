@@ -115,8 +115,17 @@ export class MoteurVR {
   _controlerImage() {
     if (!this.vr || this._transition || this._noir > 0) return;
     const n = this._controle = (this._controle || 0) + 1; if (![3, 8, 15, 25, 40].includes(n)) return;
-    const gl = this.renderer.getContext(), L = gl.drawingBufferWidth, H = gl.drawingBufferHeight, px = new Uint8Array(4); let somme = 0;
-    for (const x of [.15, .25, .35]) for (const y of [.35, .5, .65]) { gl.readPixels(Math.round(x * L), Math.round(y * H), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); somme += px[0] + px[1] + px[2]; }
+    const gl = this.renderer.getContext(), L = gl.drawingBufferWidth, H = gl.drawingBufferHeight, px = new Uint8Array(4);
+    // Spark laisse parfois un tampon de lecture branché : readPixels échouerait et rendrait un faux noir.
+    const tampon = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING);
+    const lire = () => { let t = 0; gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); for (const x of [.15, .25, .35]) for (const y of [.35, .5, .65]) { gl.readPixels(Math.round(x * L), Math.round(y * H), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); t += px[0] + px[1] + px[2]; } gl.bindBuffer(gl.PIXEL_PACK_BUFFER, tampon); return t; };
+    let somme = lire();
+    if (somme === 0) {
+      // Panne, ou décor sombre / pas encore chargé ? Une mire blanche par le même chemin tranche.
+      const vraie = this.scene; this.scene = new THREE.Scene(); this.scene.background = new THREE.Color(0xffffff);
+      try { this._rendre(); somme = lire(); } finally { this.scene = vraie; }
+      this._rendre();
+    }
     if (somme === 0 && this._niveau < 3) {
       this._niveau++;
       for (const o of this._yeux) { o.cible.dispose(); o.cible = new THREE.WebGLRenderTarget(16, 16, this._qualite()); }
