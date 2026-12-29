@@ -28,7 +28,7 @@ document.getElementById('ecran').onclick = () => moteur.demarrer({ vr: false });
 ## Idées déjà exprimées par la personne
 
 - **Système solaire, ressentir la taille de Jupiter** : la précision des nombres casse aux distances réelles. Réduis l'échelle, garde la personne à l'origine et déplace les astres. La taille ne se ressent que par comparaison : fais passer la Terre devant Jupiter à la même distance.
-- **Albums photo pour ses proches** : galerie au regard, tirages de 1,5 à 2 m, distance 2 à 3 m, une seule photo haute définition chargée à la fois. Bon usage de ses panoramas.
+- **Albums photo pour ses proches** (déjà fait : dossier `photos/` du dépôt, à faire évoluer plutôt qu'à refaire) : galerie au regard, tirages de 1,5 à 2 m, distance 2 à 3 m, une seule photo haute définition chargée à la fois. Bon usage de ses panoramas.
 - **Repérage et paysages de voyage** : ses panoramas et images de drone via le modèle de visite. Pour une vue reconstruite depuis un relief topographique, vérifie d'abord les données ouvertes du pays et leur licence.
 
 Son au clic de démarrage seulement (`AudioContext` bloqué sinon), avec un casque audio si possible.

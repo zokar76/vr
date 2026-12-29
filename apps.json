@@ -1,3 +1,4 @@
 [
-  { "nom": "Visiter un logement", "dossier": "visites", "texte": "Une annonce enregistrée devient une visite, pièce par pièce." }
+  { "nom": "Visiter un logement", "dossier": "visites", "texte": "Une annonce enregistrée devient une visite, pièce par pièce." },
+  { "nom": "Mes photos en grand", "dossier": "photos", "texte": "Tes photos en tirages géants, tes panoramas tout autour de toi." }
 ]

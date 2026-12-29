@@ -1,6 +1,6 @@
 # 5. Galerie de mes photos pour mes proches
 
-Dossier `galerie`, port 8085. **But :** faire entrer ses proches dans une série, en grand, sans rien leur expliquer.
+**Fait : dossier `photos`** (tirages, « Entrer dans la photo », panoramas, mur d'ensemble, transfert `.album`). Reste possible : relief choisi photo par photo, éclairage de salle, son. **But :** faire entrer ses proches dans une série, en grand, sans rien leur expliquer.
 
 **À demander :** 10 à 20 photos dans un dossier, l'ordre ou l'histoire, une phrase par photo si souhaité.
 
