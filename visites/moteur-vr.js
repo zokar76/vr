@@ -121,7 +121,8 @@ export class MoteurVR {
       this._niveau++;
       for (const o of this._yeux) { o.cible.dispose(); o.cible = new THREE.WebGLRenderTarget(16, 16, this._qualite()); }
       this._dimensionner(); journal('image', { noire: true, nouveauNiveau: this._niveau });
-    } else if (n === 40) journal('image', { noire: somme === 0, niveau: this._niveau, erreurGl: gl.getError() });
+    } else if (n === 40 && somme === 0) this._annoncer('La 3D ne s\'affiche pas sur ce téléphone.\nReviens en arrière et copie le diagnostic.');
+    if (n === 40) journal('image', { noire: somme === 0, niveau: this._niveau, erreurGl: gl.getError() });
   }
 
   /** À rappeler après toute modification de this.reglages. */
@@ -205,15 +206,31 @@ export class MoteurVR {
   /** À appeler dans un clic : plein écran et verrou d'orientation l'exigent. */
   async demarrer({ vr = true } = {}) {
     this.vr = vr; this.actif = true; this._doitRecentrer = true; this._calage = vr ? { stable: 0 } : null; this._controle = 0;
-    document.body.classList.add('en-scene');
+    document.body.classList.add('en-scene'); this._annoncer('Démarrage…');
+    this._images = this._temps = 0; this._ignorerJusqua = performance.now() + 900;
+    // On dessine tout de suite. Sur certains téléphones, plein écran, bascule ou veille ne répondent jamais : les attendre laisse un écran noir.
+    this._dimensionner(); this._horloge.getDelta();
+    this.renderer.setAnimationLoop(() => {
+      try { this.etape(Math.min(this._horloge.getDelta(), 0.1)); if (this._message === 'Démarrage…' && this._images > 1) this._annoncer(''); }
+      catch (e) {
+        this.renderer.setAnimationLoop(null); this._annoncer('Erreur d\'affichage : ' + e.message + '\nReviens en arrière et copie le diagnostic.');
+        journal('erreur', { message: 'image : ' + e.message, pile: String(e.stack).slice(0, 400) });
+      }
+    });
     if (vr) {
-      try { await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); } catch { /* refusé */ }
-      try { await screen.orientation.lock('landscape-primary'); } catch { /* ordinateur */ }
-      try { this._veille = await navigator.wakeLock.request('screen'); } catch { /* indisponible */ }
+      const essayer = async (nom, f) => {
+        const t = performance.now();
+        const etat = await Promise.race([Promise.resolve().then(f).then(() => 'ok', e => 'refus : ' + e.name), new Promise(ok => setTimeout(ok, 1500, 'sans réponse'))]);
+        if (etat !== 'ok') journal('systeme', { nom, etat, ms: Math.round(performance.now() - t) });
+      };
+      const pleinEcran = document.documentElement.requestFullscreen?.({ navigationUI: 'hide' });   // appelé dans le clic même
+      await essayer('plein ecran', () => pleinEcran);
+      await essayer('paysage', () => screen.orientation.lock('landscape-primary'));
+      essayer('veille', async () => { this._veille = await navigator.wakeLock.request('screen'); });
+      await new Promise(ok => setTimeout(ok, 300));
     }
-    await new Promise(r => setTimeout(r, vr ? 400 : 0));
-    this._dimensionner(); this._horloge.getDelta(); this._ignorerJusqua = performance.now() + 500;
-    this.renderer.setAnimationLoop(() => this.etape(Math.min(this._horloge.getDelta(), 0.1)));
+    if (!this.actif) return;
+    this._dimensionner(); this._controle = 0;
     journal('demarrage', {
       vr, niveau: this._niveau, puce: this._puce(), securise: isSecureContext, capteur: this._capteur, ecranCss: [screen.width, screen.height],
       fenetre: [innerWidth, innerHeight], dpr: devicePixelRatio, rendu: this._yeux[0].cible.width + 'x' + this._yeux[0].cible.height,
@@ -224,11 +241,17 @@ export class MoteurVR {
     }, 2500);
   }
 
+  /** Texte par-dessus la 3D : un écran noir doit toujours dire pourquoi. */
+  _annoncer(texte) {
+    this._bandeau ||= document.body.appendChild(Object.assign(document.createElement('p'), { className: 'bandeau' }));
+    this._message = texte; this._bandeau.textContent = texte; this._bandeau.hidden = !texte;
+  }
+
   _puce() { try { const gl = this.renderer.getContext(), e = gl.getExtension('WEBGL_debug_renderer_info'); return gl.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : gl.RENDERER); } catch { return '?'; } }
 
   arreter(raison) {
     this.actif = false; this.renderer.setAnimationLoop(null);
-    document.body.classList.remove('en-scene');
+    document.body.classList.remove('en-scene'); this._annoncer('');
     this._veille?.release().catch(() => {}); this._veille = null;
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     this.auArret?.(raison);

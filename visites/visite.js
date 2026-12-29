@@ -215,7 +215,7 @@ async function lancer(vr) {
   if (!lieux.size) { $('alerte').textContent = "Cette visite est vide. Reviens à « Mes visites » pour en choisir une."; await demarrage; return moteur.arreter(); }
   if (visite.logements) courant = null;                   // un séjour repart toujours du choix
   const attente = etiquette('Chargement…', { taille: 0.09 }); attente.position.z = -1.5; moteur.tete.add(attente);
-  try { await demarrage; await installer(courant || (lieux.has(visite.depart) ? visite.depart : visite.lieux[0].id)); } finally { liberer(attente); }
+  try { await installer(courant || (lieux.has(visite.depart) ? visite.depart : visite.lieux[0].id)); await demarrage; } finally { liberer(attente); }
 }
 moteur.auArret = raison => {
   $('diag').hidden = false;

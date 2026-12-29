@@ -47,3 +47,4 @@ h3{font-size:1.05rem;margin:0 0 .5rem}
 article.ecartee button::after{content:"Sauver"}article.ecartee.garde button::after{content:"Sauvée"}
 .ecartees{border-left:3px solid #465462;padding-left:.75rem;margin-top:.75rem}
 #envoi:empty{display:none}#envoi{color:#ffc857}
+.bandeau{position:fixed;left:8%;right:8%;top:38%;margin:0;padding:1rem;text-align:center;white-space:pre-line;color:#fff;background:#12181f;border-radius:12px;z-index:5}
