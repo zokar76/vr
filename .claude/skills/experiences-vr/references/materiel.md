@@ -36,3 +36,4 @@ Les valeurs enregistrées dans le téléphone l'emportent sur `reglages.json`. P
 | Une visite a disparu | Autre adresse ou autre appareil que celui de la création | Rouvrir `http://localhost:8080` dans le même Chrome |
 | Une correction n'apparaît pas | Version gardée hors ligne | Rebrancher, relancer le serveur, recharger la page |
 | Création lente | Le relief se calcule sur le téléphone | Créer la visite sur le PC avec `extraire.mjs` et `relief.mjs`, ou décocher le relief |
+| Écran noir | Qualité graphique refusée par le téléphone, ou regard hors du décor au démarrage | Le moteur baisse seul de niveau (`_niveau` 0 à 3) et cale « devant » casque droit. Lire `niveau`, `puce` et `image` dans le diagnostic |

@@ -44,11 +44,12 @@ export class MoteurVR {
     this.reglages = reglages;
     this.vr = false;
     this.actif = false;
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    this.renderer = new THREE.WebGLRenderer({ antialias: !matchMedia('(pointer: coarse)').matches, powerPreference: 'high-performance' });   // sur téléphone, le lissage se fait par œil : le doubler sature la mémoire
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 3));
     this.canvas = this.renderer.domElement;
     this.canvas.className = 'vue';
     document.body.appendChild(this.canvas);
+    this.canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); journal('erreur', { message: 'contexte graphique perdu (mémoire du téléphone)' }); if (this.actif) this.arreter('memoire'); });
 
     this.scene = new THREE.Scene();
     this.rig = new THREE.Group();                       // position au sol + orientation de départ
@@ -82,7 +83,12 @@ export class MoteurVR {
 
   // ---------- Rendu stéréo ----------
   _creerComposition() {
-    const options = { type: THREE.HalfFloatType, samples: 4 };
+    // Tous les téléphones n'acceptent pas le même niveau de qualité, et un refus donne un écran noir sans erreur.
+    // 0 : couleurs fines + lissage ; 1 : sans lissage ; 2 : couleurs simples ; 3 : rendu direct, sans correction des lentilles.
+    const gl = this.renderer.getContext(), flottant = gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float');
+    const lissages = flottant ? gl.getInternalformatParameter(gl.RENDERBUFFER, gl.RGBA16F, gl.SAMPLES) : null;
+    this._niveau = !flottant ? 2 : lissages && Math.max(0, ...lissages) >= 4 ? 0 : 1;
+    const options = this._qualite();
     this._yeux = [-1, 1].map(cote => ({
       cote,
       cible: new THREE.WebGLRenderTarget(16, 16, options),
@@ -101,6 +107,21 @@ export class MoteurVR {
     plan.frustumCulled = false;
     this._scenePlan.add(plan);
     this._cameraPlan = new THREE.Camera();
+  }
+
+  _qualite() { return { type: this._niveau < 2 ? THREE.HalfFloatType : THREE.UnsignedByteType, samples: this._niveau === 0 && !this._leger ? 4 : 0 }; }
+
+  /** Relit quelques points de l'image affichée. Le fond n'est jamais noir pur : si tout l'est, on baisse d'un niveau. */
+  _controlerImage() {
+    if (!this.vr || this._transition || this._noir > 0) return;
+    const n = this._controle = (this._controle || 0) + 1; if (![3, 8, 15, 25, 40].includes(n)) return;
+    const gl = this.renderer.getContext(), L = gl.drawingBufferWidth, H = gl.drawingBufferHeight, px = new Uint8Array(4); let somme = 0;
+    for (const x of [.15, .25, .35]) for (const y of [.35, .5, .65]) { gl.readPixels(Math.round(x * L), Math.round(y * H), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); somme += px[0] + px[1] + px[2]; }
+    if (somme === 0 && this._niveau < 3) {
+      this._niveau++;
+      for (const o of this._yeux) { o.cible.dispose(); o.cible = new THREE.WebGLRenderTarget(16, 16, this._qualite()); }
+      this._dimensionner(); journal('image', { noire: true, nouveauNiveau: this._niveau });
+    } else if (n === 40) journal('image', { noire: somme === 0, niveau: this._niveau, erreurGl: gl.getError() });
   }
 
   /** À rappeler après toute modification de this.reglages. */
@@ -134,7 +155,7 @@ export class MoteurVR {
   allegerRendu(oui) {
     if (oui === !!this._leger) return;
     this._leger = oui;
-    for (const o of this._yeux) { o.cible.dispose(); o.cible.samples = oui ? 0 : 4; }
+    for (const o of this._yeux) { o.cible.dispose(); o.cible.samples = this._qualite().samples; }
     this._dimensionner();
   }
 
@@ -151,7 +172,7 @@ export class MoteurVR {
     this.scene.updateMatrixWorld();
     const u = this._materiau.uniforms, pres = this.camera.near, loin = this.camera.far;
     for (const o of this._yeux) {
-      const c = o.camera, f = o.champ;
+      const direct = this._niveau === 3, c = o.camera, f = direct ? o.zone : o.champ;
       c.near = pres; c.far = loin;
       c.matrixAutoUpdate = false; c.matrixWorldAutoUpdate = false;
       c.matrixWorld.copy(this.tete.matrixWorld)
@@ -160,9 +181,13 @@ export class MoteurVR {
       c.matrixWorld.decompose(c.position, c.quaternion, c.scale);
       c.projectionMatrix.makePerspective(f.x * pres, f.y * pres, f.w * pres, f.z * pres, pres, loin);
       c.projectionMatrixInverse.copy(c.projectionMatrix).invert();
-      R.setRenderTarget(o.cible); R.clear();
+      if (direct) {
+        const x = o.cote < 0 ? 0 : innerWidth / 2;
+        R.setRenderTarget(null); R.setScissorTest(true); R.setViewport(x, 0, innerWidth / 2, innerHeight); R.setScissor(x, 0, innerWidth / 2, innerHeight);
+      } else { R.setRenderTarget(o.cible); R.clear(); }
       R.render(this.scene, c);
     }
+    if (this._niveau === 3) { R.setScissorTest(false); this.canvas.style.opacity = String(1 - this._noir); return; }
     R.setRenderTarget(null); R.setScissorTest(true);
     const demi = innerWidth / 2;
     for (const o of this._yeux) {
@@ -179,7 +204,7 @@ export class MoteurVR {
   // ---------- Démarrage ----------
   /** À appeler dans un clic : plein écran et verrou d'orientation l'exigent. */
   async demarrer({ vr = true } = {}) {
-    this.vr = vr; this.actif = true; this._doitRecentrer = true;
+    this.vr = vr; this.actif = true; this._doitRecentrer = true; this._calage = vr ? { stable: 0 } : null; this._controle = 0;
     document.body.classList.add('en-scene');
     if (vr) {
       try { await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); } catch { /* refusé */ }
@@ -190,7 +215,7 @@ export class MoteurVR {
     this._dimensionner(); this._horloge.getDelta(); this._ignorerJusqua = performance.now() + 500;
     this.renderer.setAnimationLoop(() => this.etape(Math.min(this._horloge.getDelta(), 0.1)));
     journal('demarrage', {
-      vr, securise: isSecureContext, capteur: this._capteur, ecranCss: [screen.width, screen.height],
+      vr, niveau: this._niveau, puce: this._puce(), securise: isSecureContext, capteur: this._capteur, ecranCss: [screen.width, screen.height],
       fenetre: [innerWidth, innerHeight], dpr: devicePixelRatio, rendu: this._yeux[0].cible.width + 'x' + this._yeux[0].cible.height,
       navigateur: navigator.userAgent, reglages: this.reglages,
     });
@@ -199,12 +224,14 @@ export class MoteurVR {
     }, 2500);
   }
 
-  arreter() {
+  _puce() { try { const gl = this.renderer.getContext(), e = gl.getExtension('WEBGL_debug_renderer_info'); return gl.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : gl.RENDERER); } catch { return '?'; } }
+
+  arreter(raison) {
     this.actif = false; this.renderer.setAnimationLoop(null);
     document.body.classList.remove('en-scene');
     this._veille?.release().catch(() => {}); this._veille = null;
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-    this.auArret?.();
+    this.auArret?.(raison);
   }
 
   /** Une image. Exposé pour les tests automatiques. */
@@ -213,7 +240,7 @@ export class MoteurVR {
     this.scene.updateMatrixWorld();
     for (const f of this.auChaqueImage) f(dt);
     this._viser(dt);
-    this._rendre();
+    this._rendre(); this._controlerImage();
     this._images = (this._images || 0) + 1; this._temps = (this._temps || 0) + dt;
     if (this._temps > 10) { journal('fluidite', { imagesParSeconde: Math.round(this._images / this._temps) }); this._images = this._temps = 0; }
   }
@@ -221,6 +248,14 @@ export class MoteurVR {
   // ---------- Tête ----------
   _orienter() {
     if (this.vr && this._capteur) {
+      // On démarre téléphone en main, souvent penché : « devant » suit la personne jusqu'à ce que le casque
+      // soit resté droit et calme 2,5 secondes. Sinon le décor se retrouve n'importe où autour d'elle.
+      if (this._calage) {
+        const a = new THREE.Vector3(0, 0, -1).applyQuaternion(this._qCapteur), t = performance.now(), k = this._calage;
+        if (Math.abs(a.y) > 0.5 || !k.ref || k.ref.angleTo(a) > 0.17) { k.ref = a; k.depuis = t; }
+        if (Math.abs(a.y) < 0.9) this._doitRecentrer = true;
+        if (Math.abs(a.y) <= 0.5 && t - k.depuis > 2500) { this._calage = null; journal('calage', { ok: true }); }
+      }
       if (this._doitRecentrer) {
         const avant = new THREE.Vector3(0, 0, -1).applyQuaternion(this._qCapteur);
         this._recentrage = Math.atan2(-avant.x, -avant.z); this._doitRecentrer = false;

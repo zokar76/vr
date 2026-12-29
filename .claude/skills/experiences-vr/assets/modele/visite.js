@@ -1,6 +1,7 @@
 // Visite d'un lieu décrite par visite.json. Format : references/visite-logement.md dans le skill.
 import { lire, lister } from './stockage.js';
 import { devinerPiece } from './annonce.mjs';
+import { diagnostic } from './journal.js';
 import { MoteurVR, chargerReglages, etiquette, liberer, versPosition, journal, THREE, RAD } from './moteur-vr.js';
 
 const $ = id => document.getElementById(id);
@@ -87,6 +88,15 @@ async function geometrieRelief(url, champ, ratio, proche, loin) {
 const constructeurs = {
   /** Salle de choix : une vitrine par logement, à fixer pour y entrer. */
   async choix(lieu, groupe, h) {
+    // Une vraie pièce, claire et repérable : sur fond noir, on croit que rien ne s'affiche.
+    const cv = document.createElement('canvas'); cv.width = 4; cv.height = 256; const g2 = cv.getContext('2d'), d = g2.createLinearGradient(0, 0, 0, 256);
+    d.addColorStop(0, '#2c4358'); d.addColorStop(.48, '#7f9bb0'); d.addColorStop(.52, '#4a5a66'); d.addColorStop(1, '#2a343c'); g2.fillStyle = d; g2.fillRect(0, 0, 4, 256);
+    const tc = new THREE.CanvasTexture(cv); tc.colorSpace = THREE.SRGBColorSpace;
+    const ciel = new THREE.Mesh(new THREE.SphereGeometry(50, 32, 32), new THREE.MeshBasicMaterial({ map: tc, side: THREE.BackSide, depthWrite: false })); ciel.position.y = h; ciel.renderOrder = -10; groupe.add(ciel);
+    groupe.add(new THREE.GridHelper(24, 24, 0xffc857, 0x8fa3b2));
+    // Où que l'on regarde, un panneau indique où sont les logements.
+    for (const [cap, t] of [[-120, 'Les logements sont à droite →'], [120, '← Les logements sont à gauche'], [180, 'Les logements sont derrière toi']]) { const e = etiquette(t, { taille: 0.11 }); e.position.copy(versPosition(cap, 0, 2.4, h)); e.lookAt(0, h, 0); groupe.add(e); }
+    { const e = etiquette('Lève la tête', { taille: 0.12 }); e.position.set(0, 0.05, -0.7); e.rotation.x = -Math.PI / 2; groupe.add(e); }
     const parRang = visite.logements.length > 5 ? Math.ceil(visite.logements.length / 2) : visite.logements.length, rangs = Math.ceil(visite.logements.length / parRang), pas = 36;
     await Promise.all(visite.logements.map(async (l, i) => {
       const rang = Math.floor(i / parRang), n = Math.min(parRang, visite.logements.length - rang * parRang);
@@ -102,7 +112,7 @@ const constructeurs = {
       const c = moteur.ajouterCible(g, { delai: 0, action: () => aller(l.depart), survol: s => g.scale.setScalar(s ? 1.08 : 1) });
       setTimeout(() => { c.delai = 2; }, 4000);
     }));
-    const t = etiquette(`${lieu.nom}\nRegarde un logement pour y entrer`, { taille: 0.09, largeurMax: 1300, fond: 'rgba(18,24,31,0)' }); t.position.copy(versPosition(0, rangs === 1 ? 32 : 42, 2.4, h)); t.lookAt(0, h, 0); groupe.add(t);
+    const t = etiquette(`${lieu.nom}\nRegarde un logement pour y entrer`, { taille: 0.09, largeurMax: 1300, fond: 'rgba(18,24,31,.75)' }); t.position.copy(versPosition(0, rangs === 1 ? 32 : 42, 2.4, h)); t.lookAt(0, h, 0); groupe.add(t);
   },
   async photos(lieu, groupe, h) {
     const vues = lieu.vues || [lieu];
@@ -204,8 +214,14 @@ async function lancer(vr) {
   const demarrage = moteur.demarrer({ vr });             // d'abord : le plein écran exige le clic
   if (!lieux.size) { $('alerte').textContent = "Cette visite est vide. Reviens à « Mes visites » pour en choisir une."; await demarrage; return moteur.arreter(); }
   if (visite.logements) courant = null;                   // un séjour repart toujours du choix
-  await demarrage; await installer(courant || (lieux.has(visite.depart) ? visite.depart : visite.lieux[0].id));
+  const attente = etiquette('Chargement…', { taille: 0.09 }); attente.position.z = -1.5; moteur.tete.add(attente);
+  try { await demarrage; await installer(courant || (lieux.has(visite.depart) ? visite.depart : visite.lieux[0].id)); } finally { liberer(attente); }
 }
+moteur.auArret = raison => {
+  $('diag').hidden = false;
+  if (raison === 'memoire') $('alerte').textContent = 'Le téléphone a manqué de mémoire. Ferme les autres applications et recharge la page.';
+};
+$('diag').onclick = async () => { try { await navigator.clipboard.writeText(diagnostic()); $('diag').textContent = 'Copié : colle-le dans Claude'; } catch { $('alerte').textContent = diagnostic(); } };
 $('vr').onclick = () => lancer(true);
 $('ecran').onclick = () => lancer(false);
 window.visiteVR = { moteur, installer, aller, get courant() { return courant; } };   // pour les tests
