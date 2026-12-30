@@ -41,11 +41,19 @@ function salle(groupe) {
   const m = new THREE.Mesh(new THREE.SphereGeometry(40, 32, 32), new THREE.MeshBasicMaterial({ map: t, side: THREE.BackSide, depthWrite: false })); m.position.y = H; m.renderOrder = -10; groupe.add(m);
   const grille = new THREE.GridHelper(16, 16, 0x6a6a6a, 0x565656); groupe.add(grille);
 }
-function flou(t) {
-  const cv = document.createElement('canvas'); cv.width = 128; cv.height = 64;
-  const g = cv.getContext('2d'); g.filter = 'blur(7px) brightness(.45)'; g.drawImage(t.image, -12, -12, 88, 88); g.save(); g.translate(128, 0); g.scale(-1, 1); g.drawImage(t.image, -12, -12, 88, 88); g.restore();
-  const f = new THREE.CanvasTexture(cv); f.colorSpace = THREE.SRGBColorSpace;
-  const m = new THREE.Mesh(new THREE.SphereGeometry(60, 32, 16), new THREE.MeshBasicMaterial({ map: f, side: THREE.BackSide, depthWrite: false })); m.renderOrder = -10; m.position.y = H; return m;
+/** Fond d'un panorama partiel : l'image, à sa vraie place, continuée en miroir puis floutée. */
+function flou(t, { champ, vertical, haut }) {
+  const L = 512, A = 256, net = document.createElement('canvas'); net.width = L; net.height = A; const g = net.getContext('2d');
+  const l = champ / 360 * L, h = vertical / 180 * A, x0 = (L - l) / 2, y0 = haut / 180 * A;
+  for (let j = Math.floor(-y0 / h) - 1; y0 + j * h < A; j++) for (let i = Math.floor(-x0 / l) - 1; x0 + i * l < L; i++) {
+    const mx = champ >= 359 ? 1 : i % 2 ? -1 : 1, my = j % 2 ? -1 : 1;
+    g.save(); g.translate(x0 + i * l + (mx < 0 ? l : 0), y0 + j * h + (my < 0 ? h : 0)); g.scale(mx, my); g.drawImage(t.image, 0, 0, l + .5, h + .5); g.restore();
+  }
+  const cv = document.createElement('canvas'); cv.width = L; cv.height = A; const c = cv.getContext('2d'); c.drawImage(net, 0, 0); c.filter = 'blur(9px) brightness(.85)';
+  for (const d of [-L, 0, L]) c.drawImage(net, d, 0);
+  const f = new THREE.CanvasTexture(cv); f.colorSpace = THREE.SRGBColorSpace; f.wrapS = THREE.RepeatWrapping;
+  const s = new THREE.SphereGeometry(60, 48, 24, 90 * RAD); s.scale(-1, 1, 1);
+  const m = new THREE.Mesh(s, new THREE.MeshBasicMaterial({ map: f, side: THREE.DoubleSide, depthWrite: false })); m.renderOrder = -10; m.position.y = H; return m;
 }
 function bouton(groupe, texte, cap, elevation, action, options = {}) {
   const e = etiquette(texte, { taille: .08, ...options }); e.position.copy(versPosition(cap, elevation, 1.7, H)); e.lookAt(0, H, 0); groupe.add(e);
@@ -82,7 +90,7 @@ const vues = {
       const m = surface(fondreBords(new THREE.PlaneGeometry(l, l / r, 40, 40), .05), t); m.material.vertexColors = m.material.transparent = true; m.position.z = -4; pivot.add(m); groupe.add(pivot);
     } else {
       const a = p.type === '360' || !p.angles ? (p.angles?.champ >= 359 ? p.angles : deviner(p.type, r)) : p.angles;
-      if (a.champ < 359 || a.vertical < 175) groupe.add(flou(t));
+      if (a.champ < 359 || a.vertical < 175) groupe.add(flou(t, a));
       const g = new THREE.SphereGeometry(30, 96, 48, (270 - a.champ / 2) * RAD, a.champ * RAD, a.haut * RAD, Math.min(a.vertical, 180 - a.haut) * RAD); g.scale(-1, 1, 1);
       const m = surface(g, t); m.position.y = H; groupe.add(m);
       if (a.champ < 359 || a.vertical < 175) { fondreBords(g, .08, a.champ < 359); m.material.vertexColors = m.material.transparent = true; }
