@@ -1,8 +1,8 @@
 // Garde l'app sur l'appareil : après une première ouverture, elle marche sans réseau.
 // Le réseau reste prioritaire, donc une modification du projet est prise en compte dès que le réseau revient.
 // Un cache par app, d'après son adresse : plusieurs apps du même site ne se gênent pas. Changer VERSION si BASE change.
-const VERSION = 1, PREFIXE = 'vr:' + new URL(registration.scope).pathname + ':', CACHE = PREFIXE + VERSION, CDN = 'https://cdn.jsdelivr.net/npm/';
-const BASE = ['./', 'index.html', 'voir.html', 'style.css', 'app.js', 'image.js', 'stockage.js', 'transfert.js', 'journal.js', 'moteur-vr.js', 'voir.js', 'reglages.json',
+const VERSION = 2, PREFIXE = 'vr:' + new URL(registration.scope).pathname + ':', CACHE = PREFIXE + VERSION, CDN = 'https://cdn.jsdelivr.net/npm/';
+const BASE = ['./', 'index.html', 'voir.html', 'style.css', 'app.js', 'image.js', 'stockage.js', 'transfert.js', 'journal.js', 'moteur-vr.js', 'voir.js', 'autour.js', 'reglages.json',
   CDN + 'three@0.180.0/build/three.module.min.js', CDN + 'three@0.180.0/build/three.core.min.js'];
 addEventListener('install', e => { skipWaiting(); e.waitUntil(caches.open(CACHE).then(c => Promise.allSettled(BASE.map(u => c.add(new Request(u, { cache: 'reload' })))))); });
 addEventListener('activate', e => e.waitUntil(Promise.all([clients.claim(), caches.keys().then(k => Promise.all(k.filter(n => n.startsWith(PREFIXE) && n !== CACHE).map(n => caches.delete(n))))])));

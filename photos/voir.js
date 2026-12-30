@@ -1,6 +1,7 @@
 // Album dans le casque : un tirage à la fois, entrer dans l'image, ou tout voir d'un coup.
 import { lire } from './stockage.js';
 import { deviner } from './image.js';
+import { entourer, fondreBords } from './autour.js';
 import { diagnostic } from './journal.js';
 import { MoteurVR, chargerReglages, etiquette, liberer, versPosition, journal, THREE, RAD } from './moteur-vr.js';
 const $ = id => document.getElementById(id), H = 1.6, PAR_MUR = 18;
@@ -75,13 +76,16 @@ const vues = {
     const p = photos[i], t = await texture(p.image), r = t.image.width / t.image.height;
     if (p.type === 'photo') {
       // Plan à plat : seule projection qui garde droites les lignes d'une photo. L'image occupe presque tout le champ du casque.
-      const x = Math.min(Math.tan(47 * RAD), Math.tan(40 * RAD) * r), l = 2 * x * 4;
-      const m = surface(new THREE.PlaneGeometry(l, l / r), t); m.position.set(0, H, -4); groupe.add(flou(t), m);
+      // Autour, les bords continuent en miroir et en flou : on est dans la photo, pas devant un écran.
+      const x = Math.min(Math.tan(45 * RAD), Math.tan(37 * RAD) * r), l = 2 * x * 4, champ = 2 * Math.atan(x) / RAD;
+      const pivot = new THREE.Group(); pivot.position.y = H; pivot.add(entourer(moteur.renderer, t, { champ, ratio: r, profondeur: () => 4, hauteurYeux: H }));
+      const m = surface(fondreBords(new THREE.PlaneGeometry(l, l / r, 40, 40), .05), t); m.material.vertexColors = m.material.transparent = true; m.position.z = -4; pivot.add(m); groupe.add(pivot);
     } else {
       const a = p.type === '360' || !p.angles ? (p.angles?.champ >= 359 ? p.angles : deviner(p.type, r)) : p.angles;
       if (a.champ < 359 || a.vertical < 175) groupe.add(flou(t));
       const g = new THREE.SphereGeometry(30, 96, 48, (270 - a.champ / 2) * RAD, a.champ * RAD, a.haut * RAD, Math.min(a.vertical, 180 - a.haut) * RAD); g.scale(-1, 1, 1);
       const m = surface(g, t); m.position.y = H; groupe.add(m);
+      if (a.champ < 359 || a.vertical < 175) { fondreBords(g, .08, a.champ < 359); m.material.vertexColors = m.material.transparent = true; }
     }
     bouton(groupe, 'Sortir', -14, -38, () => aller({ vue: 'tirage', i }));
     bouton(groupe, i + 1 < photos.length ? 'Suivante' : 'Tout voir', 14, -38, () => aller(i + 1 < photos.length ? { vue: 'dedans', i: i + 1 } : { vue: 'mur', i: 0 }));

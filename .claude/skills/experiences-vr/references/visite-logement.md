@@ -93,3 +93,7 @@ Le décor extérieur peut être complété par ses images de drone en `panorama`
 - Une page de favoris est refusée : elle ne contient que quelques photos par logement.
 - D'un appareil à l'autre : « Envoyer vers un autre appareil » produit un fichier `.visite` (`transfert.js`), à choisir ensuite dans l'app du second appareil. Il contient des photos d'annonce : usage privé, jamais dans le dépôt.
 - Séjours : chaque visite porte un champ `sejour` (texte). `visite.html?sejour=Nom` charge tous les logements de ce séjour, avec une salle de choix, puis en levant les yeux « Tous les logements » et « Salon chez … » (même `piece` dans le logement suivant).
+
+## Immersion et netteté
+
+`autour.js` prolonge chaque photo sur 360° (miroir de plus en plus flou, forme de pièce déduite du relief) et agrandit les petites photos. Ce prolongement n'est pas le logement : le dire, ne jamais y ajouter de détail inventé sans l'annoncer. Une photo de moins de 1 200 px couvre un angle plus petit, sinon elle est floue.

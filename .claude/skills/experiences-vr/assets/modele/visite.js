@@ -2,6 +2,7 @@
 import { lire, lister } from './stockage.js';
 import { devinerPiece } from './annonce.mjs';
 import { diagnostic } from './journal.js';
+import { affiner, entourer, fondreBords } from './autour.js';
 import { MoteurVR, chargerReglages, etiquette, liberer, versPosition, journal, THREE, RAD } from './moteur-vr.js';
 
 const $ = id => document.getElementById(id);
@@ -63,26 +64,27 @@ function ambiance(image) {
 // Photo plate, à l'échelle : elle occupe dans le casque l'angle que l'objectif couvrait.
 function geometriePhoto(champ, ratio, distance) {
   const l = 2 * Math.tan(champ * RAD / 2) * distance;
-  const g = new THREE.PlaneGeometry(l, l / ratio); g.translate(0, 0, -distance); return g;
+  const g = new THREE.PlaneGeometry(l, l / ratio, 40, 40); g.translate(0, 0, -distance); return { g, profondeur: () => distance };
 }
 
 // Photo en relief : chaque point est repoussé à sa profondeur estimée (scripts/relief.mjs).
 async function geometrieRelief(url, champ, ratio, proche, loin) {
   const img = await new Promise((ok, ko) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ko(new Error('relief introuvable : ' + url)); i.src = url; });
-  const nx = Math.min(320, img.width), ny = Math.max(2, Math.round(nx / ratio));
+  const nx = Math.min(256, img.width), ny = Math.max(2, Math.round(nx / ratio));
   const cv = document.createElement('canvas'); cv.width = img.width; cv.height = img.height;
   const c = cv.getContext('2d', { willReadFrequently: true }); c.drawImage(img, 0, 0);
   const d = c.getImageData(0, 0, img.width, img.height).data;
   const g = new THREE.PlaneGeometry(1, 1, nx - 1, ny - 1), p = g.attributes.position;
   const tx = Math.tan(champ * RAD / 2), ty = tx / ratio;
-  for (let i = 0; i < p.count; i++) {
-    const u = p.getX(i) + .5, v = p.getY(i) + .5;
+  const profondeur = (u, v) => {
     const x = Math.round(u * (img.width - 1)), y = Math.round((1 - v) * (img.height - 1)), k = (y * img.width + x) * 4;
-    const proximite = (d[k] * 256 + d[k + 1]) / 65535;           // 16 bits répartis sur rouge et vert
-    const z = 1 / (1 / loin + proximite * (1 / proche - 1 / loin));
+    return 1 / (1 / loin + (d[k] * 256 + d[k + 1]) / 65535 * (1 / proche - 1 / loin));   // 16 bits répartis sur rouge et vert
+  };
+  for (let i = 0; i < p.count; i++) {
+    const u = p.getX(i) + .5, v = p.getY(i) + .5, z = profondeur(u, v);
     p.setXYZ(i, (u * 2 - 1) * tx * z, (v * 2 - 1) * ty * z, -z);
   }
-  g.computeBoundingSphere(); return g;
+  g.computeBoundingSphere(); return { g, profondeur };
 }
 
 const constructeurs = {
@@ -116,14 +118,18 @@ const constructeurs = {
   },
   async photos(lieu, groupe, h) {
     const vues = lieu.vues || [lieu];
-    const textures = await Promise.all(vues.map(v => texture(v.fichier)));
-    groupe.add(Object.assign(ambiance(textures[0].image), {}).translateY(h));
+    const textures = await Promise.all(vues.map(async v => affiner(await texture(v.fichier))));
+    const seule = vues.length === 1;                             // plusieurs photos déjà placées autour : elles font le décor elles-mêmes
+    if (!seule) groupe.add(Object.assign(ambiance(textures[0].image), {}).translateY(h));
     for (const [i, v] of vues.entries()) {
-      const t = textures[i], ratio = t.image.width / t.image.height, champ = v.champ || 75;
-      const g = v.relief ? await geometrieRelief(v.relief, champ, ratio, v.proche || 1, v.loin || 6) : geometriePhoto(champ, ratio, v.distance || 3);
-      const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: t, side: THREE.DoubleSide, toneMapped: false }));
+      const t = textures[i], ratio = t.image.width / t.image.height;
+      // Une petite photo étirée sur tout le champ devient floue : elle prend un peu moins de place, le décor prolongé fait le reste.
+      const champ = (v.champ || 75) * (seule ? Math.min(1.06, Math.max(.74, .5 + (t.userData.largeur / Math.min(1, ratio)) / 2400)) : 1);
+      const { g, profondeur } = v.relief ? await geometrieRelief(v.relief, champ, ratio, v.proche || 1, v.loin || 6) : geometriePhoto(champ, ratio, v.distance || 3);
       const pivot = new THREE.Group(); pivot.position.y = h; pivot.rotation.set((v.inclinaison || 0) * RAD, -(v.cap || 0) * RAD, 0, 'YXZ');
-      pivot.add(m); groupe.add(pivot);
+      if (seule) { pivot.add(entourer(moteur.renderer, t, { champ, ratio, profondeur, hauteurYeux: h })); fondreBords(g); }
+      pivot.add(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: t, side: THREE.DoubleSide, toneMapped: false, vertexColors: seule, transparent: seule })));
+      groupe.add(pivot);
     }
   },
   async panorama(lieu, groupe, h) {
